@@ -94,7 +94,7 @@ jobs:
         shell: bash
         run: |
           cd snes && ./snes.exe --help
-          mkdir card && ./snes.exe -storage card -headless -speed 0 -frames 100 -dump dump.bin && test "$(wc -c <dump.bin)" = 65536
+          mkdir card && ./snes.exe -storage card -headless -speed 0 -frames 100 -dump dump.bin && test "$(wc -c <dump.bin)" = 131072
 
   board:
     runs-on: ubuntu-24.04
