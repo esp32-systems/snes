@@ -31,12 +31,16 @@
 //      MKDIR <dir>
 //      REGS                        OK <a> <x> <y> <s> <d> <dbr> <p> <e> <pc>
 //      SETREG <reg> <value>        A X Y S D DBR P E PC
-//      SERIAL [<data>]             OK <data> : send this to its serial port, and get what it has sent
 //      PEEK <address> <n>          OK <data> : up to 4096 bytes, as the processor sees them now
 //      POKE <address> <data>
-//      RESET                       Turn it off and on
+//      RESET [1]                   Turn it off and on, or press its reset button
 //      JOYSTICK <n> <bits>         Hold a gamepad's buttons, 0 to 3 : see PAD_xxx in snes_module.h
-//      PROGRAM [<name>]            OK <name> : what program is in, or put one in, or - for none, and restart
+//      CART [<name>]               OK <name> <what it is> <problem> : what cartridge is in, or put one in, or - for none, and restart
+//      PORT <n> [<kind>]           OK <kind> : what is plugged in to 0 or 1 : 0 a pad, 1 a mouse, 2 four pads, 3 the Super Scope, 4 nothing
+//      MOUSE <x> <y> <buttons>     Move the mouse (or the Super Scope) by this, in hex, 8000 and up being less than 0. 1 left, 2 right
+//      REGION [<n>]                OK <n> <is PAL> : 0 as the cartridge says, 1 NTSC, 2 PAL
+//      PEEKV <address> <n>         As PEEK, of the picture's 64K. PEEKC : its colours. PEEKO : its objects. PEEKP : its registers
+//      PEEKS <address> <n>         As PEEK, of the sound's 64K. PEEKD : the sound chip's registers
 //      PAUSE, RESUME               Stop and start it
 //      RUN <frames>                Run that many frames, then pause
 //      TURBO [<n>]                 OK <n> : 0 or 1
@@ -60,6 +64,9 @@
 #include "hid_module.h"
 #include "hid_module_local.h"
 #include "snes_module.h"
+#include "ppu_module.h"
+#include "spc700_module.h"
+#include "sdsp_module.h"
 #include "network_module.h"
 #include "keyboard_module.h"
 #include "sound_module.h"
@@ -286,21 +293,31 @@ static void _SetRegister(void) {
     _Reply("OK");
 }
 
-/**
- * @brief      Its serial port : send it this, and get what it has sent since the last time.
- */
-static void _Serial(void) {
-    const int count = (argumentCount > 1) ? _Bytes(1,data,MAX_DATA) : 0;
-    if (count < 0) { _Error("arguments",0);return; }
-    for (int i = 0;i < count;i++) RIAType(data[i]);
-    _Reply("OK ");
-    _AddHex(data,RIATake((char *)data,MAX_DATA));
-}
-
 static void _Peek(void) {
     uint32_t address,count;
     if (!_Number(1,&address) || !_Number(2,&count) || count > MAX_DATA) { _Error("arguments",0);return; }
     for (uint32_t i = 0;i < count;i++) data[i] = MCHPeek(address + i);
+    _Reply("OK ");
+    _AddHex(data,count);
+}
+
+/**
+ * @brief      The memories that the processor can't see
+ */
+static void _PeekOther(char which) {
+    uint32_t address,count;
+    if (!_Number(1,&address) || !_Number(2,&count) || count > MAX_DATA) { _Error("arguments",0);return; }
+    for (uint32_t i = 0;i < count;i++) {
+        const uint32_t a = address + i;
+        switch (which) {
+            case 'V': data[i] = ((const uint8_t *)PPUVideo())[a & 0xFFFF];break;
+            case 'C': data[i] = ((const uint8_t *)PPUColours())[a & 0x1FF];break;
+            case 'O': data[i] = (a < 544) ? PPUObjects()[a] : 0;break;
+            case 'P': data[i] = PPUPeek(a);break;
+            case 'S': data[i] = SPCPeek(a);break;
+            default: data[i] = SDSPPeek(a);break;
+        }
+    }
     _Reply("OK ");
     _AddHex(data,count);
 }
@@ -363,16 +380,38 @@ static void _Joystick(void) {
 }
 
 static bool isNew = false;
-bool CTLHasNewProgram(void) { const bool was = isNew;isNew = false;return was; }
+bool CTLHasNewCartridge(void) { const bool was = isNew;isNew = false;return was; }
 
-static void _Program(void) {
+static void _AddWord(const char *text) { if (*text == '\0') strcat(reply,"-"); else _AddHex((const uint8_t *)text,strlen(text)); }
+
+static void _Cartridge(void) {
     char name[FS_MAXFILENAMESIZE+1];
     if (argumentCount > 1) {
-        if (!_Name(1,name) || !PRGInsert((strcmp(name,"-") == 0) ? "" : name)) { _Error("open",0);return; }
+        if (!_Name(1,name) || !CARInsert((strcmp(name,"-") == 0) ? "" : name)) { _Error("open",0);return; }
         MCHReset();isNew = true;
     }
     _Reply("OK ");
-    _AddHex((const uint8_t *)PRGWhere(),strlen(PRGWhere()));
+    _AddWord(CARWhere());strcat(reply," ");_AddWord(CARDescribe());strcat(reply," ");_AddWord(CARProblem());
+}
+
+static void _Port(void) {
+    uint32_t n,kind;
+    if (!_Number(1,&n) || n > 1) { _Error("arguments",0);return; }
+    if (_Number(2,&kind)) { PADSetPort(n,kind);if (PADGetPort(n) != (int)kind) { _Error("not in that port",0);return; } }
+    _Reply("OK");_AddText(" %X",PADGetPort(n));
+}
+
+static void _Mouse(void) {
+    uint32_t x,y,buttons;
+    if (!_Number(1,&x) || !_Number(2,&y) || !_Number(3,&buttons)) { _Error("arguments",0);return; }
+    PADHoldMouse((int16_t)x,(int16_t)y,buttons & 7);
+    _Reply("OK");
+}
+
+static void _Region(void) {
+    uint32_t n;
+    if (_Number(1,&n)) { if (n > 2) { _Error("arguments",0);return; } CARSetRegion(n); }
+    _Reply("OK");_AddText(" %X",CARGetRegion());_AddText(" %X",MCHIsPAL());
 }
 
 static void _Turbo(void) {
@@ -398,13 +437,18 @@ static void _Run(void) {
     _Reply("OK");
 }
 
-static void _Reset(void) { MCHReset();_Reply("OK"); }
+static void _Reset(void) {
+    uint32_t n = 0;
+    _Number(1,&n);
+    if (n != 0) MCHPressReset(); else MCHReset();
+    _Reply("OK");
+}
 
 static void _Statistics(void) {
     const MCHSTATISTICS *s = MCHGetStatistics();
     snprintf(reply,LINE_SIZE,"OK %llX %llX %llX %X %X %X %X",(unsigned long long)COMClockMicroseconds(),
              (unsigned long long)s->cycles,(unsigned long long)s->busy,(unsigned)s->frames,(unsigned)s->drawn,
-             (unsigned)COMGetFreeSystemMemory(),MCH_FRAME_US);
+             (unsigned)COMGetFreeSystemMemory(),MCHFrameTime());
 }
 
 static void _Sound(void) {
@@ -483,12 +527,15 @@ static void _Execute(void) {
     else if (strcmp(word,"RENAME") == 0) _Rename();
     else if (strcmp(word,"REGS") == 0) _Registers();
     else if (strcmp(word,"SETREG") == 0) _SetRegister();
-    else if (strcmp(word,"SERIAL") == 0) _Serial();
     else if (strcmp(word,"PEEK") == 0) _Peek();
     else if (strcmp(word,"POKE") == 0) _Poke();
     else if (strcmp(word,"SOUND") == 0) _Sound();
     else if (strcmp(word,"JOYSTICK") == 0) _Joystick();
-    else if (strcmp(word,"PROGRAM") == 0) _Program();
+    else if (strcmp(word,"CART") == 0) _Cartridge();
+    else if (strcmp(word,"PORT") == 0) _Port();
+    else if (strcmp(word,"MOUSE") == 0) _Mouse();
+    else if (strcmp(word,"REGION") == 0) _Region();
+    else if (strlen(word) == 5 && strncmp(word,"PEEK",4) == 0 && strchr("VCOPSD",word[4]) != NULL) _PeekOther(word[4]);
     else if (strcmp(word,"RESET") == 0) _Reset();
     else if (strcmp(word,"PAUSE") == 0) { MCHPause(true);MCHDrawNextFrame();_Reply("OK"); }
     else if (strcmp(word,"RESUME") == 0) { MCHPause(false);_Reply("OK"); }

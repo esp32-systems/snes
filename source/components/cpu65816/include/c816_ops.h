@@ -130,16 +130,26 @@
 #endif
 #undef NEXTM
 #define NEXTM           NEXT(M8 ? 2 : 3)
+//
+//      The modes share their ends, by how long the instruction is. That is a jump more, but half the size, and on the board there is
+//      little of the memory that this has to be in.
+//
+#undef TO
+#undef TO_
+#define TO_(s,n,h)      s##n##h
+#define TO(s,n,h)       TO_(s,n,h)
 #undef ALU
 #define ALU(h,k,DO)                                                                                                                         \
-    L(h,1): M_DPXI;RDM(v,ea);DO(v);NEXT(2);         L(h,3): M_SR;LOWM(v,ea);DO(v);NEXT(2);                                                  \
-    L(h,5): M_DP;LOWM(v,ea);DO(v);NEXT(2);          L(h,7): M_DPIL;RDM(v,ea);DO(v);NEXT(2);                                                 \
-    L(h,9): IMMEDIATE();DO(v);NEXTM;                                                                                                        \
-    L(h,D): M_ABS;RDM(v,ea);DO(v);NEXT(3);          L(h,F): M_LONG;RDM(v,ea);DO(v);NEXT(4);                                                 \
-    L(k,1): M_DPIY;RDM(v,ea);DO(v);NEXT(2);         L(k,2): M_DPI;RDM(v,ea);DO(v);NEXT(2);                                                  \
-    L(k,3): M_SRIY;RDM(v,ea);DO(v);NEXT(2);         L(k,5): M_DPX;LOWM(v,ea);DO(v);NEXT(2);                                                 \
-    L(k,7): M_DPILY;RDM(v,ea);DO(v);NEXT(2);        L(k,9): M_ABSY;RDM(v,ea);DO(v);NEXT(3);                                                 \
-    L(k,D): M_ABSX;RDM(v,ea);DO(v);NEXT(3);         L(k,F): M_LONGX;RDM(v,ea);DO(v);NEXT(4);
+    L(h,1): M_DPXI;goto TO(SUFFIX,two,h);           L(h,3): M_SR;goto TO(SUFFIX,low,h);                                                     \
+    L(h,7): M_DPIL;goto TO(SUFFIX,two,h);           L(k,2): M_DPI;goto TO(SUFFIX,two,h);                                                    \
+    L(k,3): M_SRIY;goto TO(SUFFIX,two,h);           L(k,5): M_DPX;goto TO(SUFFIX,low,h);                                                    \
+    L(k,7): M_DPILY;goto TO(SUFFIX,two,h);          L(k,9): M_ABSY;goto TO(SUFFIX,three,h);                                                 \
+    L(k,D): M_ABSX;goto TO(SUFFIX,three,h);         L(k,F): M_LONGX;goto TO(SUFFIX,four,h);                                                 \
+    L(h,5): M_DP;TO(SUFFIX,low,h): LOWM(v,ea);DO(v);NEXT(2);                                                                                \
+    L(k,1): M_DPIY;TO(SUFFIX,two,h): RDM(v,ea);DO(v);NEXT(2);                                                                               \
+    L(h,D): M_ABS;TO(SUFFIX,three,h): RDM(v,ea);DO(v);NEXT(3);                                                                              \
+    L(h,F): M_LONG;TO(SUFFIX,four,h): RDM(v,ea);DO(v);NEXT(4);                                                                              \
+    L(h,9): IMMEDIATE();DO(v);NEXTM;
     ALU(0,1,ORA)
     ALU(2,3,AND)
     ALU(4,5,EOR)
@@ -147,13 +157,15 @@
     ALU(A,B,LDA)
     ALU(C,D,CMP)
     ALU(E,F,SBC)
-    L(8,1): M_DPXI;WRM(ea,a);NEXT(2);               L(8,3): M_SR;LOWWM(ea,a);NEXT(2);               // STA
-    L(8,5): M_DP;LOWWM(ea,a);NEXT(2);               L(8,7): M_DPIL;WRM(ea,a);NEXT(2);
-    L(8,D): M_ABS;WRM(ea,a);NEXT(3);                L(8,F): M_LONG;WRM(ea,a);NEXT(4);
-    L(9,1): M_DPIYW;WRM(ea,a);NEXT(2);              L(9,2): M_DPI;WRM(ea,a);NEXT(2);
-    L(9,3): M_SRIY;WRM(ea,a);NEXT(2);               L(9,5): M_DPX;LOWWM(ea,a);NEXT(2);
-    L(9,7): M_DPILY;WRM(ea,a);NEXT(2);              L(9,9): M_ABSYW;WRM(ea,a);NEXT(3);
-    L(9,D): M_ABSXW;WRM(ea,a);NEXT(3);              L(9,F): M_LONGX;WRM(ea,a);NEXT(4);
+    L(8,1): M_DPXI;goto TO(SUFFIX,two,sta);         L(8,3): M_SR;goto TO(SUFFIX,low,sta);           // STA
+    L(8,7): M_DPIL;goto TO(SUFFIX,two,sta);         L(9,2): M_DPI;goto TO(SUFFIX,two,sta);
+    L(9,3): M_SRIY;goto TO(SUFFIX,two,sta);         L(9,5): M_DPX;goto TO(SUFFIX,low,sta);
+    L(9,7): M_DPILY;goto TO(SUFFIX,two,sta);        L(9,9): M_ABSYW;goto TO(SUFFIX,three,sta);
+    L(9,D): M_ABSXW;goto TO(SUFFIX,three,sta);      L(9,F): M_LONGX;goto TO(SUFFIX,four,sta);
+    L(8,5): M_DP;TO(SUFFIX,low,sta): LOWWM(ea,a);NEXT(2);
+    L(9,1): M_DPIYW;TO(SUFFIX,two,sta): WRM(ea,a);NEXT(2);
+    L(8,D): M_ABS;TO(SUFFIX,three,sta): WRM(ea,a);NEXT(3);
+    L(8,F): M_LONG;TO(SUFFIX,four,sta): WRM(ea,a);NEXT(4);
     L(6,4): M_DP;LOWWM(ea,0);NEXT(2);               L(7,4): M_DPX;LOWWM(ea,0);NEXT(2);              // STZ
     L(9,C): M_ABS;WRM(ea,0);NEXT(3);                L(9,E): M_ABSXW;WRM(ea,0);NEXT(3);
     L(2,4): M_DP;LOWM(v,ea);BIT(v);NEXT(2);         L(3,4): M_DPX;LOWM(v,ea);BIT(v);NEXT(2);        // BIT
@@ -166,8 +178,9 @@
 #define CHANGE_LOW(DO)  { LOWM(v,ea);left -= IN;DO;LOWWM(ea,v);NEXT(2); }
 #define CHANGE(DO)      { RDM(v,ea);left -= IN;DO;WRM(ea,v);NEXT(3); }
 #define SHIFTS(h,k,DO)                                                                                                                      \
-    L(h,6): M_DP;CHANGE_LOW(DO);                    L(k,6): M_DPX;CHANGE_LOW(DO);                                                           \
-    L(h,E): M_ABS;CHANGE(DO);                       L(k,E): M_ABSXW;CHANGE(DO);
+    L(k,6): M_DPX;goto TO(SUFFIX,alow,h);           L(k,E): M_ABSXW;goto TO(SUFFIX,athree,h);                                               \
+    L(h,6): M_DP;TO(SUFFIX,alow,h): CHANGE_LOW(DO);                                                                                         \
+    L(h,E): M_ABS;TO(SUFFIX,athree,h): CHANGE(DO);
     SHIFTS(0,1,ASL)
     SHIFTS(2,3,ROL)
     SHIFTS(4,5,LSR)

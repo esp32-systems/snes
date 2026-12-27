@@ -31,6 +31,12 @@ uint8_t SPCPortRead(int n);                                                     
 void SPCPortWrite(int n,uint8_t data);
 uint8_t SPCPeek(uint16_t address);                                                  // With no effects
 void SPCStep(void);                                                                 // One instruction
+//
+//      For the debugger : it stops before an address (not -1), or after some instructions (not 0). Then it is held until
+//      spcHeld is cleared, and has its time to catch up on. The first after that is done, whatever its address.
+//
+extern int spcBreaks[2],spcSteps;
+extern bool spcHeld;
 int SPCDisassemble(uint16_t address,uint8_t (*read)(uint32_t),char *buffer);        // Its length
 //
 //      The machine has these : the sound chip, at a time.

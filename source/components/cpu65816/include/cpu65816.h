@@ -37,6 +37,8 @@ typedef struct {
     uint8_t irq;                                                                    // What is asking for an interrupt : a bit for each
     uint8_t bus;                                                                    // What was last on the data bus,
     const uint8_t *at;                                                              // if this is NULL, or else the instruction
+    bool halt;                                                                      // Go no further : something else has the bus (DMA)
+    bool wasHalted;                                                                 // and it has just gone on
     int left;                                                                       // The time left to run
     int kept;                                                                       // and time put by, to have the processor stop and look
     int apart;                                                                      // and what is left while there is only a step
@@ -55,6 +57,7 @@ typedef struct {
 //      In a function that memory calls : look at the interrupts, and anything else, after this instruction.
 //
 static inline void C816Look(C816STATE *c) { c->kept += c->left;c->left = 0; }
+static inline void C816LookNext(C816STATE *c) { c->kept += c->left - 1;c->left = 1; } // After the instruction after this
 
 void C816ResetState(C816STATE *c,uint16_t pc);
 int C816Disassemble(uint32_t address,int *flags,uint8_t (*read)(uint32_t),char *buffer);

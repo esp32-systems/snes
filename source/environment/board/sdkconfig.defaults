@@ -65,3 +65,9 @@ CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 #       The clock is set as soon as there is an address (there is only one of these).
 #
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
+
+#
+#       The allocator isn't used while a game runs, and the Super FX needs its 7K of internal RAM. (The code in "flash" is really in the
+#       PSRAM, so it doesn't have to be in the internal RAM to be safe.)
+#
+CONFIG_HEAP_PLACE_FUNCTION_INTO_FLASH=y

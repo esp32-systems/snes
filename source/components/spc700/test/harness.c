@@ -43,8 +43,9 @@ int main(int argc,char *argv[]) {
             SPCReset();control = 0;
             for (int n = 0;n < i.count;n++) spcMemory[i.address[n]] = i.value[n];
             spc.pc = i.r[0];spc.a = i.r[1];spc.x = i.r[2];spc.y = i.r[3];spc.sp = i.r[4];spc.psw = i.r[5];spc.stopped = false;
+            const int64_t before = spc.now - spc.left;
             SPCStep();
-            const int ran = 1 - spc.left;
+            const int ran = (int)(spc.now - spc.left - before);
             const int got[6] = { spc.pc,spc.a,spc.x,spc.y,spc.sp,spc.psw };
             char why[128] = "";
             for (int n = 0;n < 6;n++) if (got[n] != o.r[n]) snprintf(why,sizeof(why),"register %d is %x, not %x",n,got[n],o.r[n]);

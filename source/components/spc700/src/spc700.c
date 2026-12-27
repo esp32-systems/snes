@@ -13,11 +13,13 @@
 //      straight on to the next, and N, Z, C, V and H are kept as the results that they come from.
 //
 //      Its cycles are 24 of the sound's clock (24.576MHz), so 1.024MHz. An instruction's time is taken before it reads or writes,
-//      so a port is used at its end, which is where most do. The timers are worked out when they are looked at.
+//      so a port is used at its end, which is where most do. It is
+//      only done if there is time for all of it : done early, the main processor would see what it writes too soon, and some
+//      games' loaders only just work. The timers are worked out when they are looked at.
 //
 //      Its start-up program (IPL) is the console maker's, so it isn't here. _Boot() does what that does instead : it clears the
 //      memory from 0 to EF, says AA and BB in the ports, and takes what the main processor sends. So its bytes, from FFC0, can't
-//      be read : what is there is the memory's.
+//      be read : what is there is the memory's, but for where it starts, at FFFE, which some programs use to go back to it.
 //
 
 #include <string.h>
@@ -33,10 +35,14 @@
 SPCSTATE spc;
 uint8_t *spcMemory = NULL;
 
-static uint8_t in[4],out[4];                                                        // The ports, from the main processor, and to it
+//
+//      The ports from the main processor are kept in the memory where they are read, so a pointer can be in them : programs do it.
+//
+#define in              (spcMemory + 0xF4)
+static uint8_t out[4];                                                              // and those to it
 static uint8_t control,test,dspAddress;
 static struct { uint8_t target,count;uint8_t out;int64_t at;int shift; } timers[TIMERS];
-static enum { BOOT_START,BOOT_READY,BOOT_ADDRESS,BOOT_FIRST,BOOT_DATA } bootAt = BOOT_START;
+static enum { BOOT_START,BOOT_READY,BOOT_ADDRESS,BOOT_HOW,BOOT_FIRST,BOOT_DATA,BOOT_BYTE } bootAt = BOOT_START;
 
 // *******************************************************************************************
 //
@@ -61,7 +67,7 @@ static void _Timer(int n,int64_t now) {
     timers[n].count = total % target;
 }
 
-static uint8_t KEEPINRAM(_ReadRegister)(int a,int64_t now) {
+static uint8_t _ReadRegister(int a,int64_t now) {
     switch (a & 15) {
         case 2: return dspAddress;
         case 3: return SPCReadDSP(dspAddress & 0x7F,now);
@@ -78,8 +84,8 @@ static uint8_t KEEPINRAM(_ReadRegister)(int a,int64_t now) {
     }
 }
 
-static void KEEPINRAM(_WriteRegister)(int a,uint8_t d,int64_t now) {
-    spcMemory[a] = d;                                                               // The memory below is written as well
+static void _WriteRegister(int a,uint8_t d,int64_t now) {
+    if (a < 0xF4 || a > 0xF7) spcMemory[a] = d;                                     // The memory below is written as well (but see in)
     switch (a & 15) {
         case 0: test = d;break;
         case 1:
@@ -103,8 +109,8 @@ uint8_t SPCPeek(uint16_t a) {
     return (a >= 0xF4 && a <= 0xF7) ? in[a & 3] : (a >= 0xFD) ? timers[a - 0xFD].out : spcMemory[a];
 }
 
-uint8_t KEEPINRAM(SPCPortRead)(int n) { return out[n & 3]; }
-void KEEPINRAM(SPCPortWrite)(int n,uint8_t data) { in[n & 3] = data; }
+uint8_t SPCPortRead(int n) { return out[n & 3]; }
+void SPCPortWrite(int n,uint8_t data) { in[n & 3] = data; }
 
 // *******************************************************************************************
 //
@@ -113,7 +119,8 @@ void KEEPINRAM(SPCPortWrite)(int n,uint8_t data) { in[n & 3] = data; }
 // *******************************************************************************************
 
 /**
- * @brief      The next of what the start-up program does.
+ * @brief      The next of what the start-up program does. The main processor may write a byte and its number at once, and the
+ *             number gets here first, so (as the real one does) this sees the number and reads the byte a few cycles after.
  *
  * @return     Cycles that it takes, about
  */
@@ -122,31 +129,33 @@ static int _Boot(void) {
     uint8_t *const m = spcMemory;
     switch (bootAt) {
         case BOOT_START:
-            spc.sp = 0xEF;memset(m,0,0xF0);
+            if (spc.pc < 0xFFC9) { spc.sp = 0xEF;memset(m,0,0xF0); }                // (Some come in after this)
             out[0] = 0xAA;out[1] = 0xBB;bootAt = BOOT_READY;
             return 2 + 2 + 240 * 10;
         case BOOT_READY:
             if (in[0] == 0xCC) bootAt = BOOT_ADDRESS;
             return 8;
-        case BOOT_ADDRESS:                                                          // Where to, and whether to run it
-            m[0] = in[2];m[1] = in[3];
+        case BOOT_ADDRESS:                                                          // Where to
+            m[0] = in[2];m[1] = in[3];bootAt = BOOT_HOW;
+            return 10;
+        case BOOT_HOW:                                                              // and whether to run it
             out[0] = in[0];
-            if (in[1] != 0) { bootAt = BOOT_FIRST;return 27; }
+            if (in[1] != 0) { bootAt = BOOT_FIRST;return 14; }
             spc.a = spc.x = spc.y = 0;spc.psw = (spc.psw & SPC_P) | SPC_Z;
             spc.pc = m[0] | (m[1] << 8);bootAt = BOOT_START;
-            return 30;
+            return 17;
         case BOOT_FIRST:
             if (in[0] == 0) { bootAt = BOOT_DATA;next = 0; }
             return 5;
         case BOOT_DATA:
-            if (in[0] == next) {
-                m[(uint16_t)((m[0] | (m[1] << 8)) + next)] = in[1];
-                out[0] = next++;
-                if (next == 0) m[1]++;
-                return 23;
-            }
+            if (in[0] == next) { bootAt = BOOT_BYTE;return 6; }
             if ((int8_t)(in[0] - next) > 0) bootAt = BOOT_ADDRESS;
             return 10;
+        case BOOT_BYTE:
+            m[(uint16_t)((m[0] | (m[1] << 8)) + next)] = in[1];
+            out[0] = next++;bootAt = BOOT_DATA;
+            if (next == 0) m[1]++;
+            return 17;
     }
     return 2;
 }
@@ -183,7 +192,7 @@ typedef uint16_t __attribute__((aligned(1),may_alias)) ANY16;                   
 #define W1              (*(const ANY16 *)(at + 1))
 #define WHERE           ((uint32_t)(at - m) & 0xFFFF)
 #define NEXT(n)         { at += (n);AGAIN; }
-#define AGAIN           { if (UNLIKELY(left <= 0)) goto out;const uint32_t _o = *at;left -= cycles[_o];goto *ops[_o]; }
+#define AGAIN           { const uint32_t _o = *at;left -= cycles[_o];if (UNLIKELY(left < 0)) { left += cycles[_o];goto out; }goto *ops[_o]; }
 #define GOTO(v)         { const uint32_t _t = (v) & 0xFFFF;at = m + _t;if (UNLIKELY(_t >= BOOT)) goto high;AGAIN; }
 #define PUSH(v)         { m[0x100 | sp] = (v);sp = (sp - 1) & 0xFF; }
 #define PULL(v)         { sp = (sp + 1) & 0xFF;v = m[0x100 | sp]; }
@@ -234,7 +243,7 @@ typedef uint16_t __attribute__((aligned(1),may_alias)) ANY16;                   
 #define WORD(v,o)       { uint32_t _l,_h;READ(_l,D(o));READ(_h,D(((o) + 1) & 0xFF));v = _l | (_h << 8); }
 #define BIT(v)          { READ(v,W1 & 0x1FFF);v = (v >> (W1 >> 13)) & 1; }
 
-static void KEEPINRAM(_Run)(void) {
+static void _Run(void) {                                                            // (Not in internal memory on the board : it is big, and slow enough)
     #define N(h,l)      &&L##h##l
     #define L(h,l)      L##h##l
     #define ROW(h)      N(h,0),N(h,1),N(h,2),N(h,3),N(h,4),N(h,5),N(h,6),N(h,7),N(h,8),N(h,9),N(h,A),N(h,B),N(h,C),N(h,D),N(h,E),N(h,F)
@@ -249,11 +258,12 @@ static void KEEPINRAM(_Run)(void) {
 
 high:                                                                               // The start-up program, if it is there
     if (!(control & 0x80)) AGAIN;
+    spc.a = a;spc.x = x;spc.y = y;spc.sp = sp;spc.psw = FLAGS;spc.pc = WHERE;
     while (left > 0) {
-        spc.pc = BOOT;left -= _Boot();
-        if (spc.pc != BOOT) { a = spc.a;x = spc.x;y = spc.y;sp = spc.sp;SETFLAGS(spc.psw);GOTO(spc.pc); }
+        left -= _Boot();
+        if (spc.pc < BOOT) { a = spc.a;x = spc.x;y = spc.y;sp = spc.sp;SETFLAGS(spc.psw);GOTO(spc.pc); }
     }
-    sp = spc.sp;
+    sp = spc.sp;at = m + spc.pc;
 out:
     spc.a = a;spc.x = x;spc.y = y;spc.sp = sp;spc.psw = FLAGS;spc.pc = WHERE;spc.left = left;
     return;
@@ -296,7 +306,11 @@ out:
     L(E,4): READ(a,D(B1));NZ(a);NEXT(2);            L(F,4): READ(a,DX);NZ(a);NEXT(2);               // and from it
     L(E,5): READ(a,W1);NZ(a);NEXT(3);               L(F,5): READ(a,(W1 + x) & 0xFFFF);NZ(a);NEXT(3);
     L(E,6): READ(a,D(x));NZ(a);NEXT(1);             L(F,6): READ(a,(W1 + y) & 0xFFFF);NZ(a);NEXT(3);
-    L(E,7): READ(a,POINTER(B1 + x));NZ(a);NEXT(2);  L(F,7): READ(a,(POINTER(B1) + y) & 0xFFFF);NZ(a);NEXT(2);
+    L(E,7): READ(a,POINTER(B1 + x));NZ(a);NEXT(2);  L(F,7): {
+        const uint32_t _f = (POINTER(B1) + y) & 0xFFFF;                             // (Some look up where the start-up program is.)
+        if (UNLIKELY(_f >= 0xFFFE) && (control & 0x80)) a = (_f & 1) ? BOOT >> 8 : BOOT & 0xFF; else READ(a,_f);
+        NZ(a);NEXT(2);
+    }
     L(F,8): READ(x,D(B1));NZ(x);NEXT(2);            L(E,9): READ(x,W1);NZ(x);NEXT(3);
     L(F,9): READ(x,DY);NZ(x);NEXT(2);               L(E,B): READ(y,D(B1));NZ(y);NEXT(2);
     L(F,B): READ(y,DX);NZ(y);NEXT(2);               L(E,C): READ(y,W1);NZ(y);NEXT(3);
@@ -327,7 +341,8 @@ out:
     L(6,F): { uint32_t _h;PULL(v);PULL(_h);GOTO(v | (_h << 8)); }
     L(7,F): { uint32_t _h;PULL(v);SETFLAGS(v);PULL(v);PULL(_h);GOTO(v | (_h << 8)); }
     L(5,F): GOTO(W1);
-    L(1,F): { const uint32_t _f = W1 + x;uint32_t _h;READ(v,_f & 0xFFFF);READ(_h,(_f + 1) & 0xFFFF);GOTO(v | (_h << 8)); }
+    L(1,F): { const uint32_t _f = W1 + x;uint32_t _h;if (UNLIKELY(_f == 0xFFFE) && (control & 0x80)) GOTO(BOOT); // (Start again)
+              READ(v,_f & 0xFFFF);READ(_h,(_f + 1) & 0xFFFF);GOTO(v | (_h << 8)); }
     L(0,F): {                                                                                       // brk
         const uint32_t _from = WHERE + 1;
         PUSH((_from >> 8) & 0xFF);PUSH(_from & 0xFF);PUSH(FLAGS);p = (p | SPC_B) & ~SPC_I;
@@ -388,11 +403,16 @@ out:
 //
 // *******************************************************************************************
 
+/**
+ * @brief      Take its memory. On the board that is in the PSRAM : it uses little of it at a time, so the cache is enough. The picture
+ *             needs the internal RAM much more.
+ */
 bool SPCInitialise(void) {
+    if (spcMemory != NULL) return true;
     #ifdef RUNTIME
     spcMemory = calloc(1,0x10000 + 4);
     #else
-    spcMemory = heap_caps_calloc(1,0x10000 + 4,MALLOC_CAP_8BIT | MALLOC_CAP_INTERNAL);
+    spcMemory = heap_caps_calloc(1,0x10000 + 4,MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
     #endif
     return spcMemory != NULL;
 }
@@ -402,17 +422,31 @@ void SPCReset(void) {
     memset(&spc,0,sizeof(spc));
     spc.now = now;spc.sp = 0xEF;spc.psw = SPC_Z;spc.pc = BOOT;bootAt = BOOT_START;
     control = 0xB0;test = 0x0A;dspAddress = 0;
-    memset(in,0,sizeof(in));memset(out,0,sizeof(out));
+    memset(in,0,4);memset(out,0,sizeof(out));
     for (int i = 0;i < TIMERS;i++) { timers[i].target = timers[i].count = timers[i].out = 0;timers[i].at = now;timers[i].shift = (i == 2) ? 4 : 7; }
 }
 
-/**
- * @brief      Run it to a time. It may go a little past, and then has less to do the next time.
- */
-void KEEPINRAM(SPCRunTo)(int64_t time) {
-    if (time <= spc.now) return;
-    spc.left += (int)(time - spc.now);spc.now = time;
-    if (spc.left > 0) _Run();
+int spcBreaks[2] = { -1,-1 },spcSteps = 0;
+bool spcHeld = false;
+#define isWatched       (spcHeld || spcSteps != 0 || spcBreaks[0] >= 0 || spcBreaks[1] >= 0)
+#define ONE             ((spc.pc >= BOOT && (control & 0x80)) ? 1 : cycles[spcMemory[spc.pc]]) // The least time that an instruction is done in
+
+static void __attribute__((noinline)) _RunWatched(void) {
+    while (!spcHeld && !spc.stopped && spc.left >= ONE) {
+        const int rest = spc.left - ONE;
+        spc.left -= rest;_Run();spc.left += rest;
+        if (spcSteps != 0 && --spcSteps == 0) spcHeld = true;
+        if (spc.pc == spcBreaks[0] || spc.pc == spcBreaks[1]) { spcHeld = true;spcSteps = 0; }
+    }
 }
 
-void SPCStep(void) { SPCRunTo(spc.now - spc.left + 1); }
+/**
+ * @brief      Run it to a time, or a little less : what doesn't finish by then is done the next time.
+ */
+void SPCRunTo(int64_t time) {
+    if (time <= spc.now) return;
+    spc.left += (int)(time - spc.now);spc.now = time;
+    if (UNLIKELY(isWatched)) _RunWatched(); else if (spc.left > 0) _Run();
+}
+
+void SPCStep(void) { SPCRunTo(spc.now - spc.left + ONE); }

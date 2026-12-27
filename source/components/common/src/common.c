@@ -339,17 +339,22 @@ void COMFinishWorker(void) {
     while (__atomic_load_n(&workerDone,__ATOMIC_ACQUIRE) != workerAsked) vTaskDelay(1);
 }
 
+#define FAST_LEFT       (56 * 1024)                                                 // Left for the SD card, USB and network, which can
+                                                                                    // only use this memory
+#define FAST_ALWAYS     (128 * 1024)                                                // The machine's own, taken before they start
+
 /**
  * @brief      Memory in the internal RAM, which is several times as fast as the PSRAM when
  *             the cache hasn't what is wanted ; in the PSRAM if there is no room.
  */
 void *COMFastMemory(uint32_t size) {
-    void *p = heap_caps_malloc(size,MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    const bool isRoom = size >= FAST_ALWAYS || heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA) >= size + FAST_LEFT;
+    void *p = isRoom ? heap_caps_malloc(size,MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) : NULL;
     if (p != NULL) return p;
     printf("Fast memory : no room for %u bytes in internal RAM (%u free, %u in one piece), so in PSRAM\n",
            (unsigned)size,(unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));         // (Everything using it is slower.)
-    return malloc(size);
+    return heap_caps_malloc(size,MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);              // (malloc() would use the internal RAM if it's small)
 }
 
 /**

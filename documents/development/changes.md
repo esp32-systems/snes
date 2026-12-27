@@ -1,0 +1,8 @@
+# Changes
+
+## Not released yet
+
+- **The first version.** A Super NES, NTSC and PAL : both processors, the picture in all its modes, the sound, what games save, one to five pads, the mouse, the Super Scope, a menu and a debugger.
+- Cartridges with a DSP-1, DSP-2, Super FX, SA-1, CX4, S-DD1 or OBC1 in them work.
+- On the board, most games run at full speed. Those with a Super FX don't, and their sound is played as slowly as they run.
+- The debugger's `CY` counts from the start of the frame. It has the same keys as the other emulators'.

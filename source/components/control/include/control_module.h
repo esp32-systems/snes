@@ -14,4 +14,4 @@
 #include "common_module.h"
 
 void CTLUpdate(void);                                                               // Do any commands that have come.
-bool CTLHasNewProgram(void);                                                      // CART came, since the last time this was asked
+bool CTLHasNewCartridge(void);                                                      // CART came, since the last time this was asked

@@ -64,7 +64,7 @@ static inline int _Clamp(int v) { return (v > 32767) ? 32767 : (v < -32768) ? -3
 /**
  * @brief      How many samples there are until a rate next does something : 1 is this one.
  */
-static int KEEPINRAM(_Until)(int rate,int count) {
+static int _Until(int rate,int count) {
     if (rate == 0) return 0x7FFFFFFF;
     return (count + offsets[rate]) % periods[rate] + 1;
 }
@@ -96,7 +96,7 @@ static void _MakeGauss(void) {
 /**
  * @brief      Unpack the block at its address, after the last three samples.
  */
-static void KEEPINRAM(_Unpack)(VOICE *v) {
+static void _Unpack(VOICE *v) {
     const uint8_t *from = memory + v->address;
     uint8_t wrapped[9];
     if (v->address > 0x10000 - 9) { for (int i = 0;i < 9;i++) wrapped[i] = memory[(v->address + i) & 0xFFFF];from = wrapped; }
@@ -121,7 +121,7 @@ static void KEEPINRAM(_Unpack)(VOICE *v) {
     v->isLoaded = true;
 }
 
-static void KEEPINRAM(_NextBlock)(VOICE *v,int n,bool isHeard) {
+static void _NextBlock(VOICE *v,int n,bool isHeard) {
     if (v->header & 1) {
         const uint16_t entry = (regs[R_DIR] << 8) + regs[(n << 4) + V_SRCN] * 4;
         v->address = memory[(uint16_t)(entry + 2)] | (memory[(uint16_t)(entry + 3)] << 8);
@@ -143,7 +143,7 @@ static inline int _Rate(const VOICE *v,const uint8_t *r) {
 /**
  * @brief      The envelope's next value.
  */
-static void KEEPINRAM(_Envelope)(VOICE *v,const uint8_t *r) {
+static void _Envelope(VOICE *v,const uint8_t *r) {
     int e = v->env;
     if (v->mode == RELEASE) { e -= 8;v->env = (e < 0) ? 0 : e;return; }
     if (r[V_ADSR1] & 0x80) {
@@ -170,7 +170,7 @@ static void KEEPINRAM(_Envelope)(VOICE *v,const uint8_t *r) {
     v->env = e;
 }
 
-static void KEEPINRAM(_Start)(VOICE *v,int n) {
+static void _Start(VOICE *v,int n) {
     const uint16_t entry = (regs[R_DIR] << 8) + regs[(n << 4) + V_SRCN] * 4;
     v->address = memory[entry] | (memory[(uint16_t)(entry + 1)] << 8);
     memset(v->buffer,0,sizeof(v->buffer));
@@ -186,7 +186,7 @@ static void KEEPINRAM(_Start)(VOICE *v,int n) {
  *
  * @return     false if there was no sound (out isn't changed)
  */
-static bool KEEPINRAM(_Voice)(int n,int count,const int32_t *before,const int16_t *noises,int32_t *out) {
+static bool _Voice(int n,int count,const int32_t *before,const int16_t *noises,int32_t *out) {
     VOICE *v = &voices[n];
     uint8_t *r = regs + (n << 4);
     const int pitch = (r[V_PITCHL] | (r[V_PITCHH] << 8)) & 0x3FFF;
@@ -240,7 +240,7 @@ static bool KEEPINRAM(_Voice)(int n,int count,const int32_t *before,const int16_
 //
 // *******************************************************************************************
 
-static void KEEPINRAM(_Echo)(int32_t (*in)[2],int32_t (*mix)[2],int count) {
+static void _Echo(int32_t (*in)[2],int32_t (*mix)[2],int count) {
     int c[8];
     for (int i = 0;i < 8;i++) c[i] = (int8_t)regs[(i << 4) + 15];
     const int feedback = (int8_t)regs[R_EFB],volume[2] = { (int8_t)regs[R_EVOLL],(int8_t)regs[R_EVOLR] };
@@ -269,7 +269,7 @@ static void KEEPINRAM(_Echo)(int32_t (*in)[2],int32_t (*mix)[2],int count) {
     }
 }
 
-static void KEEPINRAM(_Make)(int count) {
+static void _Make(int count) {
     int32_t mix[BLOCK][2],echo[BLOCK][2],voice[2][BLOCK];
     int16_t noises[BLOCK],stereo[BLOCK * 2];
     memset(mix,0,sizeof(mix[0]) * count);memset(echo,0,sizeof(echo[0]) * count);
@@ -315,10 +315,10 @@ static void KEEPINRAM(_Make)(int count) {
     SDSPOutput(stereo,count);
 }
 
-void KEEPINRAM(SDSPRunTo)(int64_t to) {
+void SDSPRunTo(int64_t to) {
     while (sample < to) {
         int count = (to - sample > BLOCK) ? BLOCK : (int)(to - sample);
-        if (count > 1 && keyOn != 0 && (sample & 1)) count = 1;                     // (To the next even one)
+        if (count > 1 && (keyOn | regs[R_KOFF]) != 0 && (sample & 1)) count = 1;   // (To the next even one)
         if (count > counter + 1) count = counter + 1;
         _Make(count);
     }
@@ -330,12 +330,12 @@ void KEEPINRAM(SDSPRunTo)(int64_t to) {
 //
 // *******************************************************************************************
 
-uint8_t KEEPINRAM(SDSPRead)(int reg) { return regs[reg & 0x7F]; }
+uint8_t SDSPRead(int reg) { return regs[reg & 0x7F]; }
 uint8_t SDSPPeek(int reg) { return regs[reg & 0x7F]; }
-int64_t KEEPINRAM(SDSPSample)(void) { return sample; }
+int64_t SDSPSample(void) { return sample; }
 void SDSPSetMuted(int v) { muted = v; }
 
-void KEEPINRAM(SDSPWrite)(int reg,uint8_t data) {
+void SDSPWrite(int reg,uint8_t data) {
     if (reg & 0x80) return;
     regs[reg] = data;
     if (reg == R_KON) keyOn = data;

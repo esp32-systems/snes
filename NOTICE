@@ -14,4 +14,4 @@ It is under the MIT License, which is in LICENSE. It has parts by others, under 
     ESP-IDF (Apache License 2.0), TinyUSB (MIT License) and Espressif's audio codec driver (Apache
     License 2.0) : the board only, and downloaded when it is built.
 
-The SNES is by Tomasz Sterna. None of its firmware or its emulator is here. No programs are included.
+The SNES is by Nintendo. None of its firmware is here. No games are included.

@@ -17,6 +17,8 @@
 //          C816_LOW, C816_LOW_SIZE         The memory from 0, and how much, at least : the direct page and stack are quicker there
 //          C816_LOW_COST                   Its cost for a byte
 //          C816_INTERNAL                   The cost of a cycle that uses no memory
+//          C816_CODE_BASE(a)               Perhaps : where code is that isn't in the pages, less a. 0 if it isn't
+//          C816_VECTOR(v,a)                Perhaps : how to get a vector
 //          C816_FAST, C816_SLOW            What to put before a function : what has to be quick, and what hasn't
 //      Then C816_NAME(Execute)(c) runs it until c->left is 0 or less.
 //
@@ -208,7 +210,7 @@ static __attribute__((noinline)) uint32_t _C816DecimalSubtract(uint32_t a,uint32
     if (!EMU) PUSH8(pbr >> 16);                                                                                                             \
     PUSH16(WHERE);PUSH8(flags);                                                                                                             \
     p = (p | C816_P_I) & ~C816_P_D;pbr = 0;                                                                                                 \
-    uint32_t vector_v;LOW16(vector_v,EMU ? (emulation) : (native));GOTO(vector_v); }
+    uint32_t vector_v;C816_VECTOR(vector_v,(EMU ? (emulation) : (native)));GOTO(vector_v); }
 
 #endif
 
@@ -252,14 +254,32 @@ static void C816_SLOW C816_NAME(FarWrite)(C816STATE *c,uint32_t a,uint32_t v,uin
 }
 
 /**
- * @brief      Code where there is no memory. What it reads is made here, a page of it, once : it is going wrong anyway.
+ * @brief      Code where there is no memory : usually it is going wrong, and it reads what is left on the bus. But some run a few
+ *             bytes in a machine's registers, so the machine may have C816_CODE_AT(address), giving what is there. What is around
+ *             where it goes is made each time, as it changes.
  */
+#define CODE_AROUND     (32)
 static uintptr_t C816_SLOW C816_NAME(Nowhere)(uint32_t to) {
+    #ifdef C816_CODE_BASE
+    const uintptr_t base = C816_CODE_BASE(to);
+    if (base != 0) return base;
+    #endif
     static uint8_t *page = NULL;
     if (page == NULL) { page = malloc(0x2000 + 256);if (page == NULL) return (uintptr_t)commonFont - to; }
+    #ifdef C816_CODE_AT
+    if (C816_CODE_AT(to) >= 0) {
+        const int at = to & PAGE_LAST;
+        for (int i = (at < CODE_AROUND) ? 0 : at - CODE_AROUND;i < at + CODE_AROUND;i++) page[i] = C816_CODE_AT((to & ~PAGE_LAST) + i);
+        return (uintptr_t)page - (to & ~PAGE_LAST);
+    }
+    #endif
     for (int i = 0;i < 0x2000 + 256;i++) page[i] = (to >> 8) & 0xFF;
     return (uintptr_t)page - (to & ~PAGE_LAST);
 }
+
+#ifndef C816_VECTOR
+#define C816_VECTOR(v,a) LOW16(v,a)
+#endif
 
 #define EMU             0
 #define C816_RUN        C816_FAST C816_NAME(RunNative)
@@ -278,7 +298,7 @@ static uintptr_t C816_SLOW C816_NAME(Nowhere)(uint32_t to) {
 #undef OPS
 
 static void C816_FAST C816_NAME(Execute)(C816STATE *c) {
-    while (c->left > 0) { if (c->e) C816_NAME(RunEmulation)(c); else C816_NAME(RunNative)(c); }
+    while (c->left > 0 && !c->halt) { if (c->e) C816_NAME(RunEmulation)(c); else C816_NAME(RunNative)(c); }
 }
 
 /**
@@ -286,7 +306,7 @@ static void C816_FAST C816_NAME(Execute)(C816STATE *c) {
  */
 static void C816_SLOW C816_NAME(Step)(C816STATE *c) {
     const int all = c->left;
-    if (all <= 0) return;
+    if (all <= 0 || c->halt) return;
     c->apart = all - 1;c->left = (c->nmi || (c->irq && !(c->p & C816_P_I))) ? 0 : 1;
     if (c->e) C816_NAME(RunEmulation)(c); else C816_NAME(RunNative)(c);
     c->left += c->apart;c->apart = 0;

@@ -14,19 +14,26 @@
 typedef struct _DebuggerState {
     bool running;                                                                   // Running, not stopped
     bool showing;                                                                   // The debugger screen is shown
+    bool isSound;                                                                   // F10 : it is the SPC700 that is shown
+    int memory;                                                                     // F3 : which memory the dump is, -1 as the CPU sees it
     uint32_t codeAddress;                                                           // Top of the disassembly
     uint32_t dataAddress;                                                           // Start of the memory dump
     int breakpoint;                                                                 // The breakpoint (F9), -1 none
     int stepBreakpoint;                                                             // Where step over stops, -1 none
 } DEBUGGERSTATE;
 
+extern C816STATE c816;                                                               // The machine has it
 extern DEBUGGERSTATE dbg;
 extern uint8_t (*dbgPeek)(uint32_t address);                                        // Read memory, no side effects
+extern int64_t (*dbgClock)(void);                                                   // The machine's time
+extern int64_t dbgFrameAt;                                                          // and what it was when this frame began
+extern const DBGMEMORY *dbgMemories;                                                // Those that the CPU can't see
 extern DBGINFOFUNCTION dbgInfo;                                                     // The machine's lines
 
 //
 //      The screen : a grid of characters, drawn by screen.c, shown by platform.c.
 //
+#define DBG_SCREENFUL   (64)                                                        // How much memory is shown
 #define GRID_WIDTH      (42)                                                        // 40, and a blank column each side.
 #define GRID_HEIGHT     (25)
 #define CELL_WIDTH      (6)                                                         // Character cell, in font pixels (5 x 7 font)

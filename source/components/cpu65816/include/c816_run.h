@@ -34,11 +34,17 @@ static void C816_RUN(C816STATE *c) {
 
     SETFLAGS(c->p);
     SETPC(c->pc);
-    if (UNLIKELY(c->waiting || c->stopped)) goto look;
+    if (UNLIKELY(c->waiting || c->stopped || c->nmi || c->irq)) {                   // (An interrupt may have come just before)
+        if (!c->wasHalted || c->waiting) goto look;
+        c->kept += left - 1;left = 1;                                               // One in a DMA waits for the instruction after it.
+    }
+    c->wasHalted = false;
     AGAIN;
 
 look:                                                                               // There is no time left, or it was put by
+    c->wasHalted = false;
     left += c->kept;c->kept = 0;
+    if (UNLIKELY(c->halt)) goto leave;
     if (c->nmi || c->irq) c->waiting = false;
     if (c->stopped || c->waiting) { if (left > 0) left = 0;goto leave; }
     if (c->nmi) {

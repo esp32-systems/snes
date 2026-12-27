@@ -9,10 +9,9 @@
 // *******************************************************************************************
 // *******************************************************************************************
 //
-//      Running, the CPU runs at full speed. The breakpoint and the step over address are in
-//      c816.breakAddress[] : it stops before running either. Scroll Lock is checked between
-//      calls of C816Execute() (a scanline's worth). Stopped, C816Execute() waits here
-//      (keeping the display, USB and keys going) until it is told to step or run.
+//      Running, the CPU runs at full speed, unless there is a breakpoint. Then it is an instruction at a time, and each is
+//      looked at. Scroll Lock is checked a few times a frame. Stopped, DBGExecute() waits here (keeping the display, USB and
+//      keys going) until it is told to step or run.
 //
 //          Scroll Lock Stop (running), and show the debugger ; stopped, run
 //          F5, ESC     Run
@@ -21,6 +20,9 @@
 //          F9          Breakpoint at the top of the disassembly (again : none)
 //          F2          The disassembly back to the PC
 //          F1          Reset the machine
+//          F10         The other processor, the SPC700, or back. Each has its own breakpoint and addresses
+//          F3          The memory as the processor sees it, or those that it can't see. F4, F6 : the one before, after
+//          Up, Down    The memory before, after : a screenful
 //          0-9 A-F     The disassembly's address ; with SHIFT or CTRL, the memory's
 //          TAB         Held, shows the machine's display
 //
@@ -30,21 +32,30 @@
 #include "sound_module.h"
 #include "usb_keycodes.h"
 #include "cpu65816.h"
+#include "spc700_module.h"
 #include "c816_debugger.h"
 #include "debugger_local.h"
 
-#define KEY_CALLS   (64)                                                            // Running, the keys are checked every so many
+#define KEY_CALLS   (256)                                                           // Running, the keys are checked every so many
                                                                                     // calls : a few times a frame.
 
 static int callsLeft = 0;
 
 DEBUGGERSTATE dbg = {
     .running = true,
+    .memory = -1,
     .breakpoint = -1,
     .stepBreakpoint = -1
 };
 uint8_t (*dbgPeek)(uint32_t address) = NULL;
 DBGINFOFUNCTION dbgInfo = NULL;
+int64_t (*dbgClock)(void) = NULL;
+int64_t dbgFrameAt = 0;
+const DBGMEMORY *dbgMemories = NULL;
+static int memoryCount = 0,memoryShown = 0;                                         // memoryShown : F3 goes back to it
+static void (*syncSound)(void) = NULL;
+static struct { uint32_t dataAddress;int breakpoint; } other = { 0,-1 };            // Those of the processor that isn't shown
+static DBGRUNFUNCTION execute = NULL,step = NULL;
 static void (*machineReset)(void) = NULL;
 static void (*idle)(void) = NULL;
 
@@ -57,9 +68,19 @@ static bool wasDown[256];
 /**
  * @brief      The machine's part : reading memory, its own lines, and resetting it.
  */
-void DBGSetMachine(uint8_t (*peek)(uint32_t address),DBGINFOFUNCTION info,void (*reset)(void)) {
-    dbgPeek = peek;dbgInfo = info;machineReset = reset;
+void DBGSetMachine(uint8_t (*peek)(uint32_t address),DBGINFOFUNCTION info,void (*reset)(void),int64_t (*clock)(void)) {
+    dbgPeek = peek;dbgInfo = info;machineReset = reset;dbgClock = clock;
 }
+
+void DBGSetCPU(DBGRUNFUNCTION all,DBGRUNFUNCTION one) { execute = all;step = one; }
+
+/**
+ * @brief      The machine calls this as each frame begins, as the debugger shows the time since then.
+ */
+void DBGNewFrame(void) { if (dbgClock != NULL) dbgFrameAt = dbgClock(); }
+
+void DBGSetMemories(const DBGMEMORY *memories,int count) { dbgMemories = memories;memoryCount = count; }
+void DBGSetSound(void (*sync)(void)) { syncSound = sync; }
 
 void DBGSetIdle(void (*function)(void)) { idle = function; }
 
@@ -81,14 +102,18 @@ bool DBGIsStopped(void) {
 //
 // *******************************************************************************************
 
-static int _RunCPU(int cycles) { return C816Execute(cycles); }
+static uint32_t _PC(void) { return dbg.isSound ? spc.pc : (uint32_t)((c816.pbr << 16) | c816.pc); }
 
-static void _SetBreaks(bool on) {
-    c816.breakAddress[0] = on ? dbg.breakpoint : -1;c816.breakAddress[1] = on ? dbg.stepBreakpoint : -1;
-    if (on && (dbg.breakpoint >= 0 || dbg.stepBreakpoint >= 0)) c816.lines |= C816_LINE_BREAK; else c816.lines &= ~C816_LINE_BREAK;
+/**
+ * @brief      Show the other processor.
+ */
+static void _Change(void) {
+    const uint32_t data = dbg.dataAddress;
+    const int at = dbg.breakpoint;
+    dbg.isSound = !dbg.isSound;
+    dbg.dataAddress = other.dataAddress;dbg.breakpoint = other.breakpoint;dbg.codeAddress = _PC();
+    other.dataAddress = data;other.breakpoint = at;
 }
-
-static uint32_t _PC(void) { return (c816.pbr << 16) | c816.pc; }
 
 static void _Redraw(void) {
     DBGDrawScreen();
@@ -100,9 +125,8 @@ static void _Redraw(void) {
  * @brief      Stop : sound off, the screen showing the PC.
  */
 static void _Stop(void) {
-    _SetBreaks(false);
     dbg.running = false;
-    dbg.stepBreakpoint = -1;
+    dbg.stepBreakpoint = -1;spcBreaks[1] = -1;spcSteps = 0;
     dbg.codeAddress = _PC();
     DBGPlatformSound(false);
     dbg.showing = true;
@@ -111,36 +135,26 @@ static void _Stop(void) {
 }
 
 /**
- * @brief      One instruction (and an interrupt before it, if there is one).
- *
- * @return     Cycles
+ * @brief      Run (F5, or stepping over). If the PC is on a breakpoint, that instruction is run first.
  */
-static int _StepOne(void) {
-    _SetBreaks(false);
-    return _RunCPU(1);
-}
-
-/**
- * @brief      Run (F5, or stepping over). If the PC is on a breakpoint, that instruction is
- *             run first.
- *
- * @return     Cycles run getting off it.
- */
-static int _Run(void) {
-    int cycles = 0;
-    if ((int)_PC() == dbg.breakpoint || (int)_PC() == dbg.stepBreakpoint) cycles = _StepOne();
-    _SetBreaks(true);
+static void _Run(C816STATE *c) {
+    if (!dbg.isSound && ((int)_PC() == dbg.breakpoint || (int)_PC() == dbg.stepBreakpoint)) step(c);
+    spcHeld = false;spcBreaks[0] = dbg.isSound ? dbg.breakpoint : other.breakpoint;
     dbg.running = true;
     dbg.showing = false;
     DBGPlatformShow();
     DBGPlatformSound(true);
-    return cycles;
 }
 
 /**
  * @brief      Where step over stops : after a JSR or JSL at the address, else -1 (it is just a step).
  */
 int DBGStepOverAddress(uint32_t address) {
+    if (dbg.isSound) {                                                              // CALL, PCALL, TCALL and BRK
+        const uint8_t op = SPCPeek(address);
+        const int size = (op == 0x3F) ? 3 : (op == 0x4F) ? 2 : ((op & 15) == 1 || op == 0x0F) ? 1 : 0;
+        return (size != 0) ? (int)((address + size) & 0xFFFF) : -1;
+    }
     const uint8_t op = dbgPeek(address);
     const int size = (op == 0x20 || op == 0xFC) ? 3 : (op == 0x22) ? 4 : 0;         // (They stay in the bank.)
     return (size != 0) ? (int)((address & 0xFF0000) | ((address + size) & 0xFFFF)) : -1;
@@ -176,10 +190,17 @@ static void _Keys(void) {
             if (PRESSED(hexKeys[i])) {                                              // with SHIFT or CTRL the data address.
                 bool data = KBDIsKeyDown(KBD_MODIFIER);
                 uint32_t *a = data ? &dbg.dataAddress : &dbg.codeAddress;
-                *a = ((*a << 4) | i) & 0xFFFFFF;
+                *a = ((*a << 4) | i) & (dbg.isSound ? 0xFFFF : 0xFFFFFF);
                 changed = true;
             }
         }
+        if (PRESSED(KEY_F3) && memoryCount != 0) { dbg.memory = (dbg.memory < 0) ? memoryShown : -1;changed = true; }
+        if (dbg.memory >= 0 && (PRESSED(KEY_F4) || PRESSED(KEY_F6))) {
+            memoryShown = dbg.memory = (dbg.memory + (PRESSED(KEY_F6) ? 1 : memoryCount - 1)) % memoryCount;changed = true;
+        }
+        if (PRESSED(KEY_UP)) { dbg.dataAddress = (dbg.dataAddress - DBG_SCREENFUL) & 0xFFFFFF;changed = true; }
+        if (PRESSED(KEY_DOWN)) { dbg.dataAddress = (dbg.dataAddress + DBG_SCREENFUL) & 0xFFFFFF;changed = true; }
+        if (PRESSED(KEY_F10) && syncSound != NULL) { _Change();changed = true; }
         if (PRESSED(KEY_F2)) { dbg.codeAddress = _PC();changed = true; }
         if (PRESSED(KEY_F5) || PRESSED(KEY_ESC) || PRESSED(KEY_SCROLLLOCK)) runOnRelease = true;
         if (runOnRelease && !keys[KEY_F5] && !keys[KEY_ESC] && !keys[KEY_SCROLLLOCK]) {
@@ -187,8 +208,9 @@ static void _Keys(void) {
         }                                                                           // program doesn't see it.
         if (PRESSED(KEY_F7)) stepRequest = true;
         if (PRESSED(KEY_F8)) {
-            dbg.stepBreakpoint = DBGStepOverAddress(_PC());
-            if (dbg.stepBreakpoint < 0) stepRequest = true; else runRequest = true;
+            const int to = DBGStepOverAddress(_PC());
+            if (dbg.isSound) spcBreaks[1] = to; else dbg.stepBreakpoint = to;
+            if (to < 0) stepRequest = true; else runRequest = true;
         }
         if (PRESSED(KEY_F9)) {
             dbg.breakpoint = (dbg.breakpoint == (int)dbg.codeAddress) ? -1 : dbg.codeAddress;
@@ -203,71 +225,70 @@ static void _Keys(void) {
 
 // *******************************************************************************************
 //
-//                                      C816Execute()
+//                                      Running the CPU
 //
 // *******************************************************************************************
 
 /**
- * @brief      C816Execute(), under the debugger.
- *
- * @param[in]  cycles  Cycles to run
- *
- * @return     Cycles run : stopped, it waits here, returning 0 only if the application
- *             is being closed.
+ * @brief      Is there anything to stop for, in either ?
  */
-static int __attribute__((noinline)) _Execute(int cycles) {
+static inline bool _IsWatching(void) {
+    return dbg.breakpoint >= 0 || other.breakpoint >= 0 || dbg.stepBreakpoint >= 0 || spcSteps != 0 || spcBreaks[1] >= 0 || spcHeld;
+}
+
+/**
+ * @brief      Run it, under the debugger. Stopped, it waits here, and goes back with nothing run only if the application is
+ *             being closed.
+ */
+static void __attribute__((noinline)) _Execute(C816STATE *c) {
     if (!started) {
         started = true;
         DBGPlatformStart();
-        _SetBreaks(true);
         if (startStopped) _Stop();
     }
     if (callsLeft < 0 || !dbg.running) { callsLeft = KEY_CALLS;_Keys(); }
-    int done = 0;
     while (true) {
         if (resetRequest) {                                                         // F1
             resetRequest = false;
-            if (machineReset != NULL) machineReset(); else C816Reset();
+            if (machineReset != NULL) machineReset();
+            spcHeld = false;spcSteps = 0;
             dbg.codeAddress = _PC();
             _Redraw();
+            return;
         }
         if (dbg.running) break;
-        if (runRequest) {
-            runRequest = false;
-            done += _Run();
-            break;
-        }
+        if (runRequest) { runRequest = false;_Run(c);break; }
         if (stepRequest) {
             stepRequest = false;
-            done += _StepOne();
+            if (dbg.isSound) { spcHeld = false;spcSteps = 1;dbg.running = true;break; } // (The CPU runs on until it has done one.)
+            step(c);
             dbg.codeAddress = _PC();
             _Redraw();
-            return done;
+            return;
         }
-        if (!COMAppRunning()) return done;                                          // Closed : let the application end.
+        if (!COMAppRunning()) return;                                               // Closed : let the application end.
         COMUpdate();
         if (idle != NULL) idle();
         _Keys();
         if (COMClock() - lastDraw >= 100) _Redraw();
     }
-    done += _RunCPU(cycles);
-    if (c816.breakHit) {
-        c816.breakHit = false;
-        _Stop();
+    const int breakpoint = dbg.isSound ? other.breakpoint : dbg.breakpoint;
+    if (!_IsWatching()) { execute(c);return; }
+    while (c->left > 0 && !c->halt) {
+        if (spcHeld) { if (!dbg.isSound) _Change();_Stop();return; }                // The SPC700 has stopped.
+        step(c);
+        if (spcSteps != 0 || spcBreaks[0] >= 0 || spcBreaks[1] >= 0) syncSound();
+        const int pc = (c816.pbr << 16) | c816.pc;
+        if (pc == breakpoint || pc == dbg.stepBreakpoint) { if (dbg.isSound) _Change();_Stop();return; }
     }
-    return done;
 }
 
 /**
- * @brief      C816Execute(), under the debugger. Nearly always there is nothing for it to do : it is
- *             running, and it isn't time to look at the keys (all of them, so not at each line).
+ * @brief      Run it, under the debugger. Nearly always there is nothing for it to do : it is running, and it isn't time to look
+ *             at the keys (all of them, so not at each line).
  */
-int DBGExecute(int cycles) {
-    if (--callsLeft < 0 || !dbg.running || (c816.lines & C816_LINE_BREAK)) return _Execute(cycles);
-    return _RunCPU(cycles);
+void KEEPINRAM(DBGExecute)(C816STATE *c) {
+    if (--callsLeft < 0 || !dbg.running || _IsWatching()) _Execute(c); else execute(c);
 }
 
-/**
- * @brief      The CPU has been reset, which forgets the breakpoints.
- */
-void DBGAfterReset(void) { _SetBreaks(dbg.running); }
+void DBGAfterReset(void) { DBGNewFrame(); }

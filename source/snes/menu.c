@@ -2,7 +2,7 @@
 // *******************************************************************************************
 //
 //      Name :      menu.c
-//      Purpose :   The menu : restarting, programs, and the settings.
+//      Purpose :   The menu : restarting, cartridges, and the settings.
 //      Date :      26th December 2026
 //      Author :    Paul Robson (paul@robsons.org.uk) and claude.ai
 //
@@ -46,7 +46,7 @@
 #define BOX_HEIGHT      ((ROWS + 2) * CELL_HEIGHT)
 #define BOX_X           ((DSP_WIDTH - BOX_WIDTH) / 2)
 #define BOX_Y           ((DSP_HEIGHT - BOX_HEIGHT) / 2)
-#define PROGRAMS        "/snes"                                                      // Where programs are
+#define ROMS            "/roms/snes"                                            // Where cartridges are
 #define KEYS            (16)                                                        // In the queue, a power of 2
 
 #define COLOUR_BORDER   (0x404040)
@@ -106,8 +106,8 @@ static const char *_Last(const char *name) {                                    
     return (slash == NULL || slash[1] == '\0') ? name : slash + 1;
 }
 
-static void _Program(char *buffer,int size) {
-    const char *where = PRGWhere();
+static void _Cartridge(char *buffer,int size) {
+    const char *where = CARWhere();
     snprintf(buffer,size,"%s",where[0] ? _Last(where) : "None");
 }
 
@@ -121,29 +121,48 @@ static void _ChangeSpeed(int direction) { MCHSetSpeed(MCHGetSpeed() == 1 ? 0 : 1
 static void _Volume(char *buffer,int size) { snprintf(buffer,size,"%d%%",SETGetVolume()); }
 static void _ChangeVolume(int direction) { SETSetVolume((SETGetVolume() / 10 * 10 + direction * 10 + 110) % 110); }
 
-static void _Turbo(char *buffer,int size) { snprintf(buffer,size,"%s",MCHGetTurbo() ? "Turbo" : "Real"); }
+static void _Turbo(char *buffer,int size) { snprintf(buffer,size,"%s",MCHGetTurbo() ? "On" : "Off"); }
 static void _ChangeTurbo(int direction) { MCHSetTurbo(!MCHGetTurbo()); }
+
+static void _Region(char *buffer,int size) {
+    snprintf(buffer,size,"%s%s",(CARGetRegion() == 0) ? "Automatic, " : "",MCHIsPAL() ? "PAL" : "NTSC");
+}
+static void _ChangeRegion(int direction) { CARSetRegion((CARGetRegion() + direction + 3) % 3); }
 
 static void _Keys(char *buffer,int size) { snprintf(buffer,size,"%s",PADKeysName(PADGetKeys())); }
 static void _ChangeKeys(int direction) { PADSetKeys((PADGetKeys() + direction + PAD_LAYOUTS) % PAD_LAYOUTS); }
 
-static void _Old(char *buffer,int size) { snprintf(buffer,size,"%s",CGIAGetOld() ? "Before Nov 2025" : "Today's"); }
-static void _ChangeOld(int direction) { CGIASetOld(!CGIAGetOld());_Say("Restart it now"); }
+static void _ChangePort(int port,int direction) {                                   // (Not all of them can be in the first.)
+    const int was = PADGetPort(port);
+    int kind = was;
+    do { kind = (kind + direction + PORT_KINDS) % PORT_KINDS;PADSetPort(port,kind); } while (PADGetPort(port) == was);
+}
+static void _Port1(char *buffer,int size) { snprintf(buffer,size,"%s",PADPortName(PADGetPort(0))); }
+static void _Port2(char *buffer,int size) { snprintf(buffer,size,"%s",PADPortName(PADGetPort(1))); }
+static void _ChangePort1(int direction) { _ChangePort(0,direction); }
+static void _ChangePort2(int direction) { _ChangePort(1,direction); }
 
-static void _About(void) { _Say("%s",PRGInformation()[0] ? PRGInformation() : "It says nothing"); }
+static void _Shape(char *buffer,int size) { snprintf(buffer,size,"%s",VIDGetShape() ? "As a television's" : "Square"); }
+static void _ChangeShape(int direction) { VIDSetShape(!VIDGetShape());drawBox = true; }
+
+static void _Button(void) { _Close();MCHPressReset(); }
 
 static void _Browse(void);
 
 static const ITEM items[] = {
-    { "Program",_Program,NULL,_Browse },
-    { "About it",NULL,NULL,_About },
-    { "Restart",NULL,NULL,_Reset },
+    { "Cartridge",_Cartridge,NULL,_Browse },
+    { "Turn it off and on",NULL,NULL,_Reset },
+    { "Reset button",NULL,NULL,_Button },
+    { NULL,NULL,NULL,NULL },
+    { "Television",_Region,_ChangeRegion,NULL },
+    { "Pixels",_Shape,_ChangeShape,NULL },
     { NULL,NULL,NULL,NULL },
     { "Keys",_Keys,_ChangeKeys,NULL },
-    { "Volume",_Volume,_ChangeVolume,NULL },
+    { "First port",_Port1,_ChangePort1,NULL },
+    { "Second port",_Port2,_ChangePort2,NULL },
     { NULL,NULL,NULL,NULL },
-    { "Processor",_Turbo,_ChangeTurbo,NULL },
-    { "Display chip",_Old,_ChangeOld,NULL },
+    { "Volume",_Volume,_ChangeVolume,NULL },
+    { "Turbo",_Turbo,_ChangeTurbo,NULL },
     { "Speed",_Speed,_ChangeSpeed,NULL },
     { NULL,NULL,NULL,NULL },
     { "Close",NULL,NULL,_Close }
@@ -158,7 +177,7 @@ static const ITEM items[] = {
 // *******************************************************************************************
 
 //
-//      It lists the directories, the programs, and "(none)", which takes out the one that is in.
+//      It lists the directories, the cartridges, and "(none)", which takes out the one that is in.
 //
 #define NOTHING_IN      "(none)"
 
@@ -168,10 +187,7 @@ static int _Compare(const void *a,const void *b) {
     return strcasecmp(ea->name,eb->name);
 }
 
-static bool _IsWanted(const char *name) {
-    const char *type = strrchr(name,'.');
-    return type != NULL && strcasecmp(type,".xex") == 0;
-}
+static bool _IsWanted(const char *name) { return CARIsCartridge(name); }
 
 static void _AddEntry(const char *name,bool isDirectory) {
     strcpy(entries[entryCount].name,name);
@@ -199,9 +215,9 @@ static void _Browse(void) {
     if (!STGIsAvailable()) { _Say("There is no storage");return; }
     if (entries == NULL) entries = malloc(sizeof(ENTRY) * MAX_ENTRIES);
     if (entries == NULL) { _Say("There is no memory for it");return; }
-    const char *last = PRGWhere();
-    snprintf(directory,sizeof(directory),"%s",(last[0] == '/') ? last : PROGRAMS "/");  // It starts where the last one is,
-    const int32_t h = (last[0] == '/') ? -1 : FSOpenDirectory(PROGRAMS);                // or where they are kept.
+    const char *last = CARWhere();
+    snprintf(directory,sizeof(directory),"%s",(last[0] == '/') ? last : ROMS "/");  // It starts where the last one is,
+    const int32_t h = (last[0] == '/') ? -1 : FSOpenDirectory(ROMS);                // or where they are kept.
     if (h >= 0) FSCloseDirectory(h); else if (last[0] != '/') strcpy(directory,"/");
     char *slash = strrchr(directory,'/');
     slash[(slash == directory) ? 1 : 0] = '\0';
@@ -228,9 +244,9 @@ static void _ChooseEntry(void) {
     strcat(name,e->name);
     if (e->isDirectory) { strcpy(directory,name);_ReadDirectory();return; }         // Into one
     if (strcmp(e->name,NOTHING_IN) == 0) name[0] = '\0';
-    if (!INPStartFile(name)) { _Say("It isn't a program for it");return; }
+    if (!INPStartFile(name)) { _Say("%s",CARProblem()[0] ? CARProblem() : "It can't be read");return; }
     settingsChanged = true;
-    if (name[0] == '\0') browsing = false; else _Close();
+    if (name[0] == '\0' || CARProblem()[0]) { browsing = false;if (CARProblem()[0]) _Say("%s",CARProblem()); } else _Close();
 }
 
 // *******************************************************************************************
@@ -263,7 +279,7 @@ static void _DrawCharacter(uint8_t *fb,int column,int row,uint8_t c,uint32_t ink
  * @brief      Work out what is shown, and draw it.
  */
 static void _Draw(void) {
-    const char *title = browsing ? "Program" : "SNES";
+    const char *title = browsing ? "Cartridge" : "SNES";
     memset(text,' ',sizeof(text));
     for (int row = 0;row < ROWS;row++) text[row][COLUMNS] = '\0';
     _Print(0,(COLUMNS - (int)strlen(title)) / 2,title);
@@ -342,9 +358,9 @@ static void _Close(void) {
 void MENClose(void) { _Close(); }
 
 /**
- * @brief      Open it at the list of programs, as there isn't one in.
+ * @brief      Open it at the list of cartridges, as there isn't one in.
  */
-void MENChooseProgram(void) { _Open();_Browse(); }
+void MENChooseCartridge(void) { _Open();_Browse(); }
 
 /**
  * @brief      A key, when the list of files is shown.

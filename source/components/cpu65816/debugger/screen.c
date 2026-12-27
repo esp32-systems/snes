@@ -24,6 +24,7 @@
 #include <string.h>
 #include "common_module.h"
 #include "cpu65816.h"
+#include "spc700_module.h"
 #include "c816_debugger.h"
 #include "debugger_local.h"
 
@@ -54,6 +55,31 @@ static void _Hex(int col,int row,uint32_t value,int digits,int colour,int backgr
 }
 
 /**
+ * @brief      A line of the machine's own : names and values in turn, with a tab between each, "LN\t123\tBK\t4". They go under
+ *             the registers, the names and values each in their own columns.
+ *
+ * @param[in]  row     Where
+ * @param[in]  first   0, or 2 to start in the right hand pair of columns
+ * @param[in]  end     The column to stop before
+ */
+static void _Fields(int row,int first,int end,const char *text) {
+    static const uint8_t columns[5] = { 23,27,33,36,40 };                           // Name, value, name, value
+    for (int i = first;i < 4;i++) {
+        const char *tab = strchr(text,'\t');
+        int length = (tab != NULL) ? (int)(tab - text) : (int)strlen(text),room = ((tab != NULL) ? columns[i + 1] : end) - columns[i];
+        char part[20];
+        if (tab != NULL && (i & 1)) room--;                                         // (A space before the next name)
+        if (columns[i] + room > end) room = end - columns[i];
+        if (length > room) length = room;
+        if (length > 0) { memcpy(part,text,length);part[length] = '\0';_Text(columns[i],row,part,(i & 1) ? DBG_DATA : DBG_ADDRESS,DBG_BACKGROUND); }
+        if (tab == NULL) return;
+        text = tab + 1;
+    }
+}
+
+static uint8_t _SoundByte(uint32_t address) { return SPCPeek(address); }
+
+/**
  * @brief      Fill the grid with the debugger screen.
  */
 void DBGDrawScreen(void) {
@@ -66,59 +92,69 @@ void DBGDrawScreen(void) {
     }
     char buffer[48];
     uint32_t a = dbg.codeAddress;                                                   // Disassembly
-    const uint32_t pc = (c816.pbr << 16) | c816.pc;
+    const uint32_t pc = dbg.isSound ? spc.pc : (uint32_t)((c816.pbr << 16) | c816.pc);
+    const int digits = dbg.isSound ? 4 : 6;
     int flags = c816.p;                                                             // REP and SEP are followed, from the PC on.
     for (int row = 0;row < CODE_LINES;row++) {
         bool isPC = (a == pc);
         if (isPC) flags = c816.p;
-        _Hex(0,row,a,6,isPC ? DBG_HIGHLIGHT : DBG_ADDRESS,((int)a == dbg.breakpoint) ? DBG_BREAKPOINT : DBG_BACKGROUND);
-        int size = C816Disassemble(a,&flags,dbgPeek,buffer);
-        buffer[15] = '\0';
-        _Text(7,row,buffer,isPC ? DBG_HIGHLIGHT : DBG_DATA,DBG_BACKGROUND);
+        _Hex(0,row,a,digits,isPC ? DBG_HIGHLIGHT : DBG_ADDRESS,((int)a == dbg.breakpoint) ? DBG_BREAKPOINT : DBG_BACKGROUND);
+        const int size = dbg.isSound ? SPCDisassemble(a,_SoundByte,buffer) : C816Disassemble(a,&flags,dbgPeek,buffer);
+        buffer[21 - digits] = '\0';
+        _Text(digits + 1,row,buffer,isPC ? DBG_HIGHLIGHT : DBG_DATA,DBG_BACKGROUND);
         a = (a & 0xFF0000) | ((a + size) & 0xFFFF);
     }
 
-    struct { const char *name;int value,digits; } regs[] = {                        // Registers
+    struct { const char *name;int value,digits; } cpu[] = {                         // Registers
         { "A",c816.a,4 },{ "X",c816.x,4 },{ "Y",c816.y,4 },{ "SP",c816.s,4 },{ "PC",(int)pc,6 },{ "D",c816.d,4 },{ "DBR",c816.dbr,2 }
-    };
+    },sound[] = {
+        { "A",spc.a,2 },{ "X",spc.x,2 },{ "Y",spc.y,2 },{ "SP",spc.sp,2 },{ "PC",spc.pc,4 },{ "",0,0 },{ "",0,0 }
+    },*regs = dbg.isSound ? sound : cpu;
     for (int i = 0;i < 7;i++) {
+        if (regs[i].digits == 0) continue;
         _Text(23,i,regs[i].name,DBG_ADDRESS,DBG_BACKGROUND);
         _Hex(27,i,regs[i].value,regs[i].digits,DBG_DATA,DBG_BACKGROUND);
     }
+    if (dbg.isSound) _Text(23,6,"SPC700",DBG_HIGHLIGHT,DBG_BACKGROUND);
+    if (dbg.memory >= 0) { _Text(23,7,"F3",DBG_HIGHLIGHT,DBG_BACKGROUND);_Text(27,7,dbgMemories[dbg.memory].name,DBG_HIGHLIGHT,DBG_BACKGROUND); } // What the memory below is
 
-    static const char *flagNames[8] = { "N","V","M","X","D","I","Z","C" };          // Flags, 0 or 1
+    static const char *flagNames[2][8] = { { "N","V","M","X","D","I","Z","C" },{ "N","V","P","B","H","I","Z","C" } }; // Flags, 0 or 1
+    const int p = dbg.isSound ? spc.psw : c816.p;
     for (int i = 0;i < 8;i++) {
-        _Text(35,i,flagNames[i],DBG_ADDRESS,DBG_BACKGROUND);
-        _Text(37,i,(c816.p & (0x80 >> i)) ? "1" : "0",DBG_DATA,DBG_BACKGROUND);
+        _Text(35,i,flagNames[dbg.isSound][i],DBG_ADDRESS,DBG_BACKGROUND);
+        _Text(37,i,(p & (0x80 >> i)) ? "1" : "0",DBG_DATA,DBG_BACKGROUND);
     }
-    if (c816.e) _Text(39,0,"E",DBG_HIGHLIGHT,DBG_BACKGROUND);
-    if (c816.lines & C816_LINE_IRQ) _Text(33,9,"IRQ",DBG_HIGHLIGHT,DBG_BACKGROUND);
+    if (c816.e && !dbg.isSound) _Text(39,0,"E",DBG_HIGHLIGHT,DBG_BACKGROUND);
+    if (c816.irq != 0) _Text(33,9,"IRQ",DBG_HIGHLIGHT,DBG_BACKGROUND);
     if (c816.waiting || c816.stopped) _Text(37,9,c816.stopped ? "STP" : "WAI",DBG_HIGHLIGHT,DBG_BACKGROUND);
     _Text(33,10,"BREAK",DBG_ADDRESS,DBG_BACKGROUND);
-    if (dbg.breakpoint >= 0) _Hex(33,11,dbg.breakpoint,6,DBG_DATA,DBG_BACKGROUND);
+    if (dbg.breakpoint >= 0) _Hex(33,11,dbg.breakpoint,digits,DBG_DATA,DBG_BACKGROUND);
     else _Text(33,11,"------",DBG_DATA,DBG_BACKGROUND);
 
     if (dbgInfo != NULL) {                                                          // The machine's own lines
         for (int i = 0;i < 7;i++) {
             buffer[0] = '\0';
             dbgInfo(i,buffer);
-            buffer[(i >= 1 && i <= 3) ? 9 : 17] = '\0';                             // (Not over the breakpoint)
-            _Text(23,8 + i,buffer,DBG_DATA,DBG_BACKGROUND);
+            _Fields(8 + i,0,(i >= 1 && i <= 3) ? 32 : 40,buffer);                   // (Not over the breakpoint)
         }
     }
-    _Text(23,15,"CY",DBG_ADDRESS,DBG_BACKGROUND);
-    _Hex(27,15,(uint32_t)(c816.totalCycles),8,DBG_DATA,DBG_BACKGROUND);
+    _Text(23,15,"CY",DBG_ADDRESS,DBG_BACKGROUND);                                   // Master clocks since the frame began, in decimal
+    snprintf(buffer,sizeof(buffer),"%-8u",(unsigned)(dbgClock() - dbgFrameAt));
+    _Text(27,15,buffer,DBG_DATA,DBG_BACKGROUND);
 
+    const uint32_t last = (dbg.memory >= 0) ? dbgMemories[dbg.memory].size - 1 : dbg.isSound ? 0xFFFF : 0xFFFFFF; // (The sizes needn't be powers of 2.)
+    dbg.dataAddress %= last + 1;
     a = dbg.dataAddress;                                                            // Memory, centred.
     for (int row = CODE_LINES+1;row < CODE_LINES+1+MEMORY_LINES;row++) {
         workShift[row] = (GRID_WIDTH - 2 * LEFT_MARGIN - MEMORY_WIDTH) * CELL_WIDTH / 2;
         _Hex(0,row,a,6,DBG_ADDRESS,DBG_BACKGROUND);
         for (int col = 0;col < 8;col++) {
-            uint8_t c = dbgPeek(a);
+            const DBGMEMORY *m = (dbg.memory >= 0) ? &dbgMemories[dbg.memory] : NULL;
+            const uint8_t c = (m != NULL) ? m->read(a) : dbg.isSound ? SPCPeek(a) : dbgPeek(a);
             _Hex(7+col*3,row,c,2,DBG_DATA,DBG_BACKGROUND);
             char ch[2] = { (char)((c >= 0x20 && c < 0x7F) ? c : '.'),'\0' };
             _Text(31+col,row,ch,DBG_DATA,DBG_BACKGROUND);
-            a = (a + 1) & 0xFFFFFF;
+            a = (a == last) ? 0 : a + 1;
         }
     }
 

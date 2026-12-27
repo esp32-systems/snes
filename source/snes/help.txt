@@ -1,15 +1,23 @@
 Options :
-  -start <path>    a program (.xex) on the storage
+  -start <path>    a cartridge (.sfc, .smc, or a .zip with one in it) on the storage
   -load <file>     one from the PC
-  -old             its display chip as it was before November 2025, for programs from then
+  -region <r>      auto (as the cartridge says), ntsc or pal
+  -shape <n>       pixels : 0 square, 1 as wide as a television's
+  -port1 <kind>    what is plugged in : pad, mouse or none
+  -port2 <kind>    pad, mouse, tap (four pads), scope (the Super Scope, with the mouse) or none
+  -hide <n>        don't draw : 1, 2, 4 and 8 are the backgrounds, and 16 the objects
   -turbo           the processor as fast as there is time for
   -speed <n>       run at n times the speed, 1-16 ; 0 is flat out
   -frames <n>      run for n frames, then close
-  -press <text>    hold gamepads' buttons : "60:s 70:- 100:ra/l" is start at frame 60, nothing at 70, then
-                   right and A, with left on the second. The letters are u d l r a b x y s (start) e (select)
-  -type <text>     type to its serial port
+  -press <text>    hold the pads' buttons : "60:s 70:- 100:ra/l" is start at frame 60, nothing at 70, then
+                   right and A, with left on the second. The letters are u d l r a b x y q (L) w (R) s (start)
+                   e (select)
   -screenshot <f>  save the display (a PPM file) when it closes
-  -dump <f>        save the first 64K of its memory when it closes
+  -shots <n> <f>   the same each n frames, with the frame's number in place of a % in its name
+  -dump <f>        save its 128K of memory when it closes
+  -dumpppu <f>     save the picture chips' 64K, 256 colours, 544 bytes of objects and 64 registers
+  -state           say where the processors are when it closes
   -samples <f>     save the sound : 16 bit samples, two channels, 48000Hz
 
-Print Screen is the menu, and Scroll Lock the debugger. Ctrl-Escape restarts it. Ctrl-F12 is turbo.
+Print Screen is the menu, and Scroll Lock the debugger. Ctrl-Escape turns it off and on, Ctrl-F1 is its reset
+button and Ctrl-F12 turbo.

@@ -20,10 +20,11 @@ entries:
     clk (noflash)
 
 #
-#       The 65C816 is in snes_machine.c : its jump table and the table of cycles are read for every instruction, so they are in internal RAM.
+#       The 65C816 is in snes_memory.c. Its jump tables are read for every instruction, so they are in internal RAM.
 #
 [mapping:snes_cpu]
 archive: libcomponents.a
 entries:
-    c816_state (noflash_data)
-    snes_machine (noflash_data)
+    snes_memory (noflash_data)
+    ppu_draw (noflash_data)
+    snes_gsu (noflash_data)

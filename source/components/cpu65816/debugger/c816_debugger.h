@@ -9,11 +9,9 @@
 // *******************************************************************************************
 // *******************************************************************************************
 //
-//      Compiled when CPU_DEBUGGER is defined. The machine calls
-//      DBGExecute() to run the CPU, which calls C816Execute() at full speed, with the
-//      breakpoints in c816.breakAddress[] : the CPU stops before running one. Scroll Lock
+//      Compiled when CPU_DEBUGGER is defined. The machine calls DBGExecute() to run the CPU, which calls the machine's own
+//      function to do it. If there is a breakpoint it runs an instruction at a time, and looks at each, which is slower. Scroll Lock
 //      stops it and shows the debugger's screen ; the runtime's -debug option starts it stopped.
-//      See documents/components/README.md.
 //
 //      The screen is drawn in the middle of the display's frame buffer, over what is there,
 //      which is put back when it goes. While it shows, the machine should not draw
@@ -26,12 +24,21 @@
 #include <stdbool.h>
 #include "cpu65816.h"
 
-typedef void (*DBGINFOFUNCTION)(int line,char *buffer);                             // A line of the machine's own
+typedef void (*DBGINFOFUNCTION)(int line,char *buffer);                             // "NAME\tVALUE\tNAME\tVALUE", 0-6
 
-void DBGSetMachine(uint8_t (*peek)(uint32_t address),DBGINFOFUNCTION info,void (*reset)(void));
+typedef void (*DBGRUNFUNCTION)(C816STATE *c);
+void DBGSetMachine(uint8_t (*peek)(uint32_t address),DBGINFOFUNCTION info,void (*reset)(void),int64_t (*clock)(void));
+void DBGSetCPU(DBGRUNFUNCTION execute,DBGRUNFUNCTION step);                         // Until left is 0 or less, and one instruction
+//
+//      Memories that the CPU can't see, for F3. And the other processor, the SPC700, for F10 : sync brings it to the CPU's time.
+//
+typedef struct { const char *name;uint8_t (*read)(uint32_t address);uint32_t size; } DBGMEMORY; // Name : up to 7 letters
+void DBGSetMemories(const DBGMEMORY *memories,int count);
+void DBGSetSound(void (*sync)(void));
+void DBGNewFrame(void);                                                             // A frame begins : CY is counted from here
 void DBGSetIdle(void (*function)(void));                                            // Called all the time while stopped
 void DBGStartStopped(void);                                                         // Start in the debugger (-debug)
-int DBGExecute(int cycles);                                                         // C816Execute(), under the debugger
+void DBGExecute(C816STATE *c);                                                      // Run it until its time is gone, under the debugger
 bool DBGIsShowing(void);                                                            // The debugger's screen is on the display.
 bool DBGIsStopped(void);
 int DBGStepOverAddress(uint32_t address);                                           // After a JSR or JSL there, else -1.

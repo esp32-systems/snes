@@ -39,14 +39,22 @@ static int volume = USUAL_VOLUME;
 int SETGetVolume(void) { return volume; }
 void SETSetVolume(int percent) { volume = percent;SNDSetVolume(percent); }
 
+static int _GetPort1(void) { return PADGetPort(0); }
+static int _GetPort2(void) { return PADGetPort(1); }
+static void _SetPort1(int kind) { PADSetPort(0,kind); }
+static void _SetPort2(int kind) { PADSetPort(1,kind); }
+
 static const struct {
     const char *name;
     int low,high;                                                                   // What it can be
     int (*get)(void);
     void (*set)(int value);
 } settings[] = {
-    { "old",0,1,CGIAGetOld,CGIASetOld },
+    { "region",0,2,CARGetRegion,CARSetRegion },
+    { "shape",0,1,VIDGetShape,VIDSetShape },
     { "keys",0,PAD_LAYOUTS - 1,PADGetKeys,PADSetKeys },
+    { "port1",0,PORT_KINDS - 1,_GetPort1,_SetPort1 },
+    { "port2",0,PORT_KINDS - 1,_GetPort2,_SetPort2 },
     { "turbo",0,1,MCHGetTurbo,MCHSetTurbo },
     { "volume",0,100,SETGetVolume,SETSetVolume }
 };
@@ -68,7 +76,7 @@ void SETLoad(void) {
         if (value == NULL) continue;
         *value++ = '\0';
         const int number = atoi(value);
-        if (strcmp(line,"program") == 0 && !PRGInsert(value)) LOG("There is no %s",value);
+        if (strcmp(line,"cartridge") == 0 && !CARInsert(value)) LOG("There is no %s",value);
         for (int i = 0;i < SETTINGS;i++)
             if (strcmp(line,settings[i].name) == 0 && number >= settings[i].low && number <= settings[i].high) settings[i].set(number);
     }
@@ -83,7 +91,7 @@ bool SETSave(void) {
     char data[FILE_SIZE];
     int size = 0;
     for (int i = 0;i < SETTINGS;i++) size += snprintf(data + size,sizeof(data) - size,"%s %d\n",settings[i].name,settings[i].get());
-    if (PRGWhere()[0] == '/') size += snprintf(data + size,sizeof(data) - size,"program %s\n",PRGWhere());
+    if (CARWhere()[0] == '/') size += snprintf(data + size,sizeof(data) - size,"cartridge %s\n",CARWhere());
     if (size >= (int)sizeof(data)) return false;
     if (STGIsAvailable()) FSCreateDirectory(DIRECTORY);                             // A new card hasn't got it.
     int32_t h = STGIsAvailable() ? FSOpenMode(FILE_NAME,FSMODE_WRITE | FSMODE_CREATE) : -1;
