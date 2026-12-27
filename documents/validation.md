@@ -10,10 +10,9 @@ On 27th December 2026.
 | --- | --- | --- |
 | Super Mario Kart, in a race | Full | 60 |
 | Super Mario RPG (SA-1) | Full | 60 |
-| Super Mario World | Full | 56, and about 30 where there is most to draw |
+| Super Mario World | Full | 58 to 60 |
 | Star Fox (Super FX) | 82 to 85% | About 23 |
 
-- Super Mario World was measured before another picture was let start while the last lines of the one before are still being drawn. It hasn't been measured since.
 - The sound at less than full speed was only tried in a simulation, from 55% to 100% : there are no gaps after the first moment, and the pitch is steady.
 
 ## The processors

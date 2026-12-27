@@ -1,6 +1,6 @@
 # Changes
 
-## Not released yet
+## 27th December 2026 : version 1.0
 
 - **The first version.** A Super NES, NTSC and PAL : both processors, the picture in all its modes, the sound, what games save, one to five pads, the mouse, the Super Scope, a menu and a debugger.
 - Cartridges with a DSP-1, DSP-2, Super FX, SA-1, CX4, S-DD1 or OBC1 in them work.
