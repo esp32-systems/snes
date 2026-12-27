@@ -32,10 +32,10 @@ int32_t FSCreate(char *fileName) {
 
 /**
  * @brief      Delete a file if it exists.
- *             
+ *
  * @param      fileName  File Name to delete
  *
- * @return     0 
+ * @return     0
  */
 int32_t FSDelete(char *fileName) {
     CHECKFSAVAILABLE();                                                             // Storage available ?
@@ -120,6 +120,7 @@ int32_t FSProtect(char *fileName,bool on) {
  * @return     The room left, in K. The first time is slow if the card doesn't say.
  */
 uint32_t FSFreeSpace(void) {
+    FSLOCK();
     FATFS *fs;
     DWORD clusters;
     if (!STGIsAvailable() || f_getfree(STG_DRIVE,&clusters,&fs) != FR_OK) return 0;

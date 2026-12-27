@@ -161,3 +161,10 @@ char *COMArgument(int n) {
     return (n >= 0 && n < argumentCount) ? arguments[n] : NULL;
 }
 
+//
+//      There is no second core : the caller does the work.
+//
+bool COMStartWorker(void (*work)(void)) { return false; }
+void COMWakeWorker(void) { }
+void COMFinishWorker(void) { }
+void *COMFastMemory(uint32_t size) { return malloc(size); }

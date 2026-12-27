@@ -156,8 +156,30 @@ int32_t FSSize(int32_t handle) {
 }
 
 /**
+ * @brief      Make a file shorter, or longer. Its position is kept, or is the end if it was after that.
+ */
+int32_t FSSetSize(int32_t handle,uint32_t size) {
+    CHECKFSAVAILABLE();                                                             // Storage available ?
+    FIL *pFile;
+    int32_t err = FSGetValidateHandle(handle,false,(void **)&pFile);
+    if (err != 0) return err;
+    const uint32_t position = f_tell(pFile);
+    FRESULT fr = f_lseek(pFile,size);
+    if (fr == FR_OK) fr = f_truncate(pFile);
+    if (fr == FR_OK) fr = f_lseek(pFile,(position < size) ? position : size);
+    return FSMapErrorCode(fr);
+}
+
+/**
  * @brief      Have everything written so far really on the card.
  */
+int32_t FSTruncate(int32_t handle) {
+    CHECKFSAVAILABLE();                                                             // Storage available ?
+    FIL *pFile;
+    int32_t err = FSGetValidateHandle(handle,false,(void **)&pFile);
+    return (err != 0) ? err : FSMapErrorCode(f_truncate(pFile));
+}
+
 int32_t FSSync(int32_t handle) {
     CHECKFSAVAILABLE();                                                             // Storage available ?
     FIL *pFile;

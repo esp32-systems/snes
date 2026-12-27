@@ -15,7 +15,7 @@
 #
 # *******************************************************************************************
 
-set(LIBRARY_PARTS common display usb keyboard hid sound storage network cpu65816 sgu1 snes control)
+set(LIBRARY_PARTS common display usb keyboard hid sound storage network archive cpu65816 spc700 sdsp ppu snes control)
 
 set(LIBRARY_SOURCES "")
 set(LIBRARY_INCLUDES include)
@@ -79,4 +79,11 @@ add_custom_target(build_commit ALL COMMAND ${COMMIT_COMMAND} BYPRODUCTS ${COMMIT
 add_dependencies(${COMPONENT_LIB} build_commit)
 target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_BINARY_DIR}/generated)
 
+#
+#       ESP-IDF turns jump tables off, and then an instruction is found by a dozen comparisons. The P4 can read words at any address,
+#       and does with the last.
+#
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/snes/src/snes_memory.c ${CMAKE_CURRENT_LIST_DIR}/spc700/src/spc700.c
+    ${CMAKE_CURRENT_LIST_DIR}/ppu/src/ppu_draw.c ${CMAKE_CURRENT_LIST_DIR}/ppu/src/ppu_ports.c
+    PROPERTIES COMPILE_OPTIONS "-fjump-tables;-O2;-mno-strict-align")
 target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wno-unused-variable -Wno-unused-function -Wno-char-subscripts)

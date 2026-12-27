@@ -51,7 +51,7 @@ add_compile_options(-Wall -Wno-unused-variable -Wno-unused-function -Werror -Wno
 include_directories(include)
 set(LIBDIR ${ROOTDIR}/components)
 include_directories(${LIBDIR}/include)
-foreach(part common display usb keyboard hid sound storage network cpu65816 sgu1 snes control)
+foreach(part common display usb keyboard hid sound storage network archive cpu65816 spc700 sdsp ppu snes control)
     include_directories(${LIBDIR}/${part}/include)
 endforeach()
 
@@ -94,7 +94,10 @@ file(GLOB_RECURSE SHARED_LIB
     "${LIBDIR}/keyboard/src/*.c"
     "${LIBDIR}/hid/src/*.c"
     "${LIBDIR}/snes/src/*.c"
-    "${LIBDIR}/sgu1/src/*.c"
+    "${LIBDIR}/archive/src/*.c"
+    "${LIBDIR}/spc700/src/*.c"
+    "${LIBDIR}/sdsp/src/*.c"
+    "${LIBDIR}/ppu/src/*.c"
     "${LIBDIR}/control/src/*.c"
     "${LIBDIR}/cpu65816/src/*.c"
     "${LIBDIR}/network/src/network.c")
@@ -122,7 +125,7 @@ set(COMMIT_COMMAND ${CMAKE_COMMAND} -DSOURCE=${ROOTDIR}/.. -DOUTPUT=${COMMIT_HEA
 execute_process(COMMAND ${COMMIT_COMMAND})
 add_custom_target(build_commit ALL COMMAND ${COMMIT_COMMAND} BYPRODUCTS ${COMMIT_HEADER})
 add_dependencies(shared build_commit)
-target_link_libraries(shared PRIVATE SDL3::SDL3)
+target_link_libraries(shared PRIVATE SDL3::SDL3 m)
 add_executable(runtime ${APP_TOP_SOURCES} ${APP_SOURCES} ${RUNTIME_SOURCES})
 target_link_libraries(runtime PRIVATE shared SDL3::SDL3 m)
 #

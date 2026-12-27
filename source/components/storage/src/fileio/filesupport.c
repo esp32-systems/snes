@@ -10,6 +10,8 @@
 // *******************************************************************************************
 
 #include "storage_module.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "storage_module_local.h"
 
 #define MAXFILESDIRS    (14)                                                        // Max # of files/directories open.
@@ -23,10 +25,15 @@ struct _filedirRecord {
                                                                                     // has a sector (4K) in it.
 } fsObject[MAXFILESDIRS];
 
+static SemaphoreHandle_t lock = NULL;
+void FSTakeLock(void) { if (lock != NULL) xSemaphoreTakeRecursive(lock,portMAX_DELAY); }
+void FSGiveLock(int *unused) { if (lock != NULL) xSemaphoreGiveRecursive(lock); }
+
 /**
  * @brief      Initialise the file system wrapper.
  */
 void FSInitialise(void) {
+    if (lock == NULL) lock = xSemaphoreCreateRecursiveMutex();
     for (int i = 0;i < MAXFILESDIRS;i++) fsObject[i].type = Unused;                 // Set all file/dir records to unused.
 }
 
@@ -62,11 +69,11 @@ int32_t FSMapErrorCode(FRESULT res) {
     switch(res) {
         case FR_OK:
             code = 0;break;
-        case FR_NO_FILE:             
-        case FR_NO_PATH:             
+        case FR_NO_FILE:
+        case FR_NO_PATH:
             code = FSERR_EXIST;break;
 
-        case FR_EXIST:               
+        case FR_EXIST:
             code = FSERR_FOUND;break;
 
         case FR_DISK_ERR:
@@ -77,14 +84,14 @@ int32_t FSMapErrorCode(FRESULT res) {
             #endif
             code = FSERR_STORAGE;break;
 
-        case FR_INVALID_NAME:        
+        case FR_INVALID_NAME:
             code = FSERR_BADNAME;break;
 
-        case FR_DENIED:              
+        case FR_DENIED:
         case FR_LOCKED:
             code = FSERR_DENIED;break;
 
-        case FR_WRITE_PROTECTED:     
+        case FR_WRITE_PROTECTED:
             code = FSERR_PROTECTED;break;
 
         default:

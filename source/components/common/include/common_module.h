@@ -49,6 +49,17 @@ APIX uint32_t COMGetFreeSystemMemory(void);
 APIX void COMWait(uint32_t ms);
 
 //
+//      The worker : one function, run on the board's second core, so that the emulator (core 0)
+//      needn't wait for it. On the PC there is none, and the caller does the work itself.
+//
+bool COMStartWorker(void (*work)(void));                                            // Once ; false if there is none.
+void COMWakeWorker(void);                                                           // Run it (it does all there is to do).
+void COMFinishWorker(void);                                                         // Wait until it has done what it was
+                                                                                    // woken for.
+void *COMFastMemory(uint32_t size);                                                 // As malloc(), but in the board's internal
+                                                                                    // RAM if there is room (not the PSRAM).
+
+//
 //      What each task has run for since the last call (the board ; the runtime has none).
 //
 typedef struct {
@@ -71,7 +82,7 @@ APIX void COMSerialWrite(uint8_t byte);                                         
 APIX int COMSerialRead(void);                                                       // USB-C port the log uses) : next byte, or -1.
 APIX void COMSerialWriteBlock(const uint8_t *data,int count);                       // Bytes, waiting for room (up to a second).
 APIX void COMSetLogging(bool on);                                                   // Log on or off (off : the link is in use).
-APIX void COMUartSetup(int baud,int dataBits,int parity);                           // The UART (UEXT) : parity 0 none, 1 odd, 2 even
+APIX void COMUartSetup(int baud,int dataBits,int parity);                          // The UART (UEXT) : parity 0 none, 1 odd, 2 even
 APIX bool COMUartWrite(uint8_t byte);                                               // Send : false if there is no room.
 APIX int COMUartRead(void);                                                         // Next byte received, or -1.
 
