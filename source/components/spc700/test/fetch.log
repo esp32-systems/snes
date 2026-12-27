@@ -1,0 +1,2 @@
+mkdir -p build/harte ; echo main >build/harte/VERSION
+python3 fetch.py build/harte main
