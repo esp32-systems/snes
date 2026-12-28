@@ -28,7 +28,7 @@ It needs a C compiler, CMake and SDL3. `build/snes --help` lists the options.
 
 ## Starting a game
 
-A game is a `.sfc` or `.smc` file, or a `.zip` with one in it : [roms.md](roms.md). On the board's SD card, put them in `/roms/snes`. On a PC, they can be anywhere below the directory that it is started from, which is its "SD card".
+A game is a `.sfc` or `.smc` file, or a `.zip` with one in it : [roms.md](roms.md). On the board's SD card, put them in `/snes`. On a PC, they can be anywhere below the directory that it is started from, which is its "SD card".
 
 If there isn't one in, it shows a list to choose from. After that Print Screen opens the menu, and "Cartridge" has the same list. A letter goes to the next name that starts with it. The game that was in is there again the next time.
 

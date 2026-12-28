@@ -20,6 +20,7 @@ from control import *
 NAME = "the SNES"
 GREETING = "SNESCONTROL"
 ROMS = "snes"
+ROM_DIRECTORY = "/snes"
 HAS = "try turbo sound network profile load joy"
 REGISTERS = [ "A","X","Y","S","D","DBR","P","E","PC" ]
 REGISTER_ROW = 9

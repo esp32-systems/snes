@@ -28,7 +28,7 @@ If you build it yourself, the file is `source/snes/build/board/p4/firmware.facto
 
 ### Adding games
 
-Put the board's SD card in your PC. Make a folder `roms` on it, and `snes` in that, and copy games (`.sfc` or `.smc`, or `.zip` files with one in each) there. Put the card back in the board and restart it. It shows a list of them.
+Put the board's SD card in your PC. Make a folder `snes` on it, and copy games (`.sfc` or `.smc`, or `.zip` files with one in each) there. Put the card back in the board and restart it. It shows a list of them.
 
 ### If it doesn't work
 
