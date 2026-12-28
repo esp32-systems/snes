@@ -1,5 +1,9 @@
 # Changes
 
+## 28th December 2026 : version 1.1
+
+- **Shift-Pause goes to the launcher's menu**, on a board that has the launcher.
+
 ## 27th December 2026 : version 1.0
 
 - **The first version.** A Super NES, NTSC and PAL : both processors, the picture in all its modes, the sound, what games save, one to five pads, the mouse, the Super Scope, a menu and a debugger.
