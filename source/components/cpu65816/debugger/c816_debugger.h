@@ -40,6 +40,7 @@ void DBGSetIdle(void (*function)(void));                                        
 void DBGStartStopped(void);                                                         // Start in the debugger (-debug)
 void DBGExecute(C816STATE *c);                                                      // Run it until its time is gone, under the debugger
 bool DBGIsShowing(void);                                                            // The debugger's screen is on the display.
+void DBGKeyPressed(uint8_t code);                                                   // For every key, as it goes down, that isn't the menu's
 bool DBGIsStopped(void);
 int DBGStepOverAddress(uint32_t address);                                           // After a JSR or JSL there, else -1.
 void DBGAfterReset(void);                                                           // Call it when the CPU has been reset.
