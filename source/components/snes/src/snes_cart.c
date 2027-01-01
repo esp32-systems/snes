@@ -12,7 +12,7 @@
 //      A file is the ROM, perhaps with 512 bytes before it from a copier. What is in it is found from the ROM's own header, which
 //      is in one of three places. Each is given points for being likely.
 //
-//      What the battery keeps is in /snes/saves, by the cartridge's name. It is looked at about once a second. If it has changed, and
+//      What the battery keeps is in /software/snes/saves, by the cartridge's name. It is looked at about once a second. If it has changed, and
 //      then has stayed the same for a second, it is written, a piece each frame.
 //
 
@@ -31,7 +31,7 @@
 #define KB              (1024)
 #define MB              (1024 * KB)
 #define BIGGEST         (12 * MB)
-#define SAVES           "/snes/saves"
+#define SAVES           "/software/snes/saves"
 #define LOOK_FRAMES     (64)
 #define SAVE_PIECE      (4096)
 #define QUICK           (6)
@@ -260,7 +260,7 @@ static void _SavePiece(void) {
 static bool _StartSaving(void) {
     char name[FS_MAXFILENAMESIZE + 1];
     memcpy(saved,cart.ram,cart.ramSize);isChanged = false;
-    FSCreateDirectory("/snes");FSCreateDirectory(SAVES);
+    FSCreateDirectory("/software"),FSCreateDirectory("/software/snes");FSCreateDirectory(SAVES);
     _SaveName(name,".srm");
     saving = FSOpenMode(name,FSMODE_WRITE | FSMODE_CREATE);savingAt = 0;
     if (saving < 0) LOG("The battery's memory couldn't be saved");

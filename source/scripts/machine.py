@@ -20,7 +20,7 @@ from control import *
 NAME = "the SNES"
 GREETING = "SNESCONTROL"
 ROMS = "snes"
-ROM_DIRECTORY = "/snes"
+ROM_DIRECTORY = "/software/snes"
 HAS = "try turbo sound network profile load joy"
 REGISTERS = [ "A","X","Y","S","D","DBR","P","E","PC" ]
 REGISTER_ROW = 9
@@ -30,7 +30,7 @@ JOYSTICK = { "r":0x10,"l":0x20,"x":0x40,"a":0x80,"right":0x100,"left":0x200,"dow
 PLAYERS = { "1":"0","2":"1","3":"2","4":"3","5":"4" }
 MEMORIES = { "video":("PEEKV",None,"the picture's 64K"),"colours":("PEEKC",None,"its 512 bytes of colours"),"objects":("PEEKO",None,"its 544 bytes of objects"),
              "ppu":("PEEKP",None,"what was written to 2100-213F"),"sound":("PEEKS",None,"the sound processor's 64K"),"voices":("PEEKD",None,"the sound chip's 128 registers") }
-START_DIRECTORY = "/snes"
+START_DIRECTORY = "/software/snes"
 REGIONS = [ "auto","ntsc","pal" ]
 KINDS = [ "pad","mouse","tap","scope","none" ]
 
