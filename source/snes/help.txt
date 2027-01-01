@@ -19,5 +19,5 @@ Options :
   -state           say where the processors are when it closes
   -samples <f>     save the sound : 16 bit samples, two channels, 48000Hz
 
-Print Screen is the menu, and Scroll Lock the debugger. Ctrl-Escape turns it off and on, Ctrl-F1 is its reset
+Ctrl-F11 is the menu, and Scroll Lock the debugger. Ctrl-Escape turns it off and on, Ctrl-F1 is its reset
 button and Ctrl-F12 turbo.
