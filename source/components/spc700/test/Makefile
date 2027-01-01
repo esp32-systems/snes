@@ -3,7 +3,7 @@
 #		the 256 files, at a fixed version), run on the PC. "make" fetches them the first time.
 #
 HARTE_VERSION = 67d15f492b2740964abd4efd1229e0ec9c342228
-CFLAGS = -O2 -Wall -Werror -DRUNTIME -I../include -I../../common/include
+CFLAGS = -O2 -Wall -Werror -DRUNTIME -I../include -I../../../shared/systems/common/include
 
 all: build/harness build/harte/ff.txt
 	build/harness build/harte
