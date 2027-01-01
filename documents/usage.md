@@ -13,6 +13,7 @@ It needs a C compiler, CMake and SDL3. `build/snes --help` lists the options.
 
 | | |
 | --- | --- |
+| `<file>` | Start this file, from anywhere on the PC. It can be before or after the options |
 | `-start <file>` | A cartridge on the storage |
 | `-load <file>` | One from anywhere on the PC |
 | `-region <r>` | `auto`, `ntsc` or `pal` |
