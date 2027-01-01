@@ -83,19 +83,10 @@ void DBGNewFrame(void) { if (dbgClock != NULL) dbgFrameAt = dbgClock(); }
 void DBGSetMemories(const DBGMEMORY *memories,int count) { dbgMemories = memories;memoryCount = count; }
 void DBGSetSound(void (*sync)(void)) { syncSound = sync; }
 
-void DBGSetIdle(void (*function)(void)) { idle = function; }
-
-void DBGStartStopped(void) {
-    startStopped = true;
-}
-
-bool DBGIsShowing(void) {
-    return dbg.showing;
-}
-
-bool DBGIsStopped(void) {
-    return !dbg.running;
-}
+#define DBG_OWN_DBGSetMachine
+#define DBG_OWN_DBGSetPages
+#define DBG_OWN_DBGReadData
+#include "debugger_shared.h"
 
 // *******************************************************************************************
 //
@@ -114,12 +105,6 @@ static void _Change(void) {
     dbg.isSound = !dbg.isSound;
     dbg.dataAddress = other.dataAddress;dbg.breakpoint = other.breakpoint;dbg.codeAddress = _PC();
     other.dataAddress = data;other.breakpoint = at;
-}
-
-static void _Redraw(void) {
-    DBGDrawScreen();
-    DBGPlatformShow();
-    lastDraw = COMClock();
 }
 
 /**
@@ -170,24 +155,6 @@ int DBGStepOverAddress(uint32_t address) {
 static const uint8_t hexKeys[16] = {
     KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9,KEY_A,KEY_B,KEY_C,KEY_D,KEY_E,KEY_F
 };
-
-/**
- * @brief      A key has been pressed. (This is in the keyboard's task.) It is kept until the debugger looks, so one that is
- *             let go again before that isn't missed.
- *
- * @param[in]  code  Its USB code
- */
-void DBGKeyPressed(uint8_t code) { pressed[code] = true; }
-
-/**
- * @brief      Take the keys pressed since last time, into hit[].
- */
-static void _TakeKeys(void) {
-    for (int i = 0;i < 256;i++) {
-        hit[i] = pressed[i];
-        if (hit[i]) pressed[i] = false;
-    }
-}
 
 /**
  * @brief      Check the keys (at most once a millisecond), acting on those that have gone
