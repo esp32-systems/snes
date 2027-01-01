@@ -303,7 +303,7 @@ fx: .byte $a0,20,$a1,7,$81,$a2,$10,$32,0,1"""                                   
 
 def Files(work):
     code = "lda $700000 : sta $300 : lda $700001 : sta $301 : lda #$11 : sta $700000 : lda #$22 : sta $700001"
-    where = os.path.join(work,"snes/saves/t.srm")
+    where = os.path.join(work,"software/snes/saves/t.srm")
     Run(work,Cartridge(code,ram = 3),200)
     saved = open(where,"rb").read() if os.path.exists(where) else b""
     Check("Files : a battery's memory is saved",len(saved) == 0x2000 and saved[:2] == b"\x11\x22",str(len(saved)))
